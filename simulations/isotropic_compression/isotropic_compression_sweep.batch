@@ -6,9 +6,9 @@
 #SBATCH --ntasks-per-node=128
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=0
-#SBATCH --time=48:00:00
+#SBATCH --time=20:00:00
 #SBATCH --output=%x.o%j.%N
-#POD --nodes=4 --ntasks-per-node=40 --cpus-per-task=1 --time=192:00:00   # Pod allocation (submit with lsbatch); provisional: 4x the Expanse time, not yet timed on Pod
+#POD --nodes=4 --ntasks-per-node=40 --cpus-per-task=1 --time=80:00:00   # Pod allocation (submit with lsbatch); provisional: 4x the Expanse time, not yet timed on Pod
 source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 
 # Bulk modulus K(eps) and D_m(eps): the protocol of isotropic_compression_single.batch through a sweep of
@@ -21,7 +21,7 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # Analysis: scripts/isotropic_compression_sweep.ipynb.
 
 FOLDER=isotropic_compression
-DATANAME="${DATANAME:-final_config_slab_support_5beads_square_rho10_nowalls_1.0_1.0_8000000_six_plates}"   # from the environment, as the single batch (2026-11-11)
+DATANAME="${DATANAME:-final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates}"   # from the environment, as the single batch (2026-11-11); default = the random 10-bead cube since 2026-11-30 (before: the 5-bead square rho-1.0 cube, final_config_slab_support_5beads_square_rho10_nowalls_1.0_1.0_8000000_six_plates)
 INTERACTION=1.0_1.0
 NSTEPS=3000000          # hold length with HOLD_AUTO=0, and the tag of the setup-phase files
 export PRESS_TARGET=1.5
@@ -41,4 +41,5 @@ export UNLOAD="${UNLOAD:-1}" UNLOAD_STEPS="${UNLOAD_STEPS:-0}" UNLOAD_MARGIN="${
 # fit reads. The standard profiles are one block per unload/20, about one tau_1 on a 12-cell cube. 0 = off.
 export DISP_FINE_NFREQ="${DISP_FINE_NFREQ:-5000}"
 
+echo ">>> DATANAME=$DATANAME"
 bash "$LAMMPS_WORK_DIR/scripts/run_lammps.sh" "$FOLDER" "$DATANAME" "$INTERACTION" "$NSTEPS"
