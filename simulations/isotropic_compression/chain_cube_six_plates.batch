@@ -127,7 +127,7 @@ export DATANAME="${SIX%.data}"
 cd "$COMP_DIR" || exit 1
 [ -f "$COMP_BATCH" ] || { echo "ERROR: missing $COMP_DIR/$COMP_BATCH"; exit 1; }
 echo ">>> submitting $COMP_BATCH (DATANAME $DATANAME)"
-grep -n '^NSTEPS=\|^export COMPRESSIONS=\|^export UNLOAD=' "$COMP_BATCH"
+grep -n '^NSTEPS=\|FACE_STRAINS="\|^export UNLOAD=' "$COMP_BATCH"
 sbatch --export=ALL,DATANAME="$DATANAME" "$COMP_BATCH"
 exit $?
 }

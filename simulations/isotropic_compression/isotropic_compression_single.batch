@@ -14,10 +14,10 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # Bulk modulus K and re-swelling diffusivity D_m, ONE level (the sweep is isotropic_compression_sweep.batch).
 # Drained isotropic compression of an isolated gel: two wet NPT pistons hold the bath at
 # PRESS_TARGET; six solvent-transparent plates seat on the gel's Rg faces (SEAT_MODE=rg, see
-# below) and close to one cumulative VOLUMETRIC strain
-# (COMPRESSIONS; files _<hold>_c<strain>, hold auto-sized from tau_1 = L^2/(pi^2 D_c)), which
+# below) and close to one level, given as a FACE strain
+# (FACE_STRAINS, default 0.10 = eps_vol 0.271; files _<hold>_c<eps_vol>, hold auto-sized from tau_1 = L^2/(pi^2 D_c)), which
 # gives K. Then the UNLOAD: plates back to the seated gaps + 2 x UNLOAD_MARGIN and a free
-# re-swelling hold of UNLOAD_STEPS (0 = the hold length; files _u<strain>), which gives
+# re-swelling hold of UNLOAD_STEPS (0 = the hold length; files _u<eps_vol>), which gives
 # D_m = (K/M) D_c and kappa = D_m / K. Input: lib/add_more_plates_to_gel.py --layout six_plates
 # on an equilibrated isolated gel. Analysis: scripts/isotropic_compression_single.ipynb.
 # DATANAME comes from the environment (2026-11-11), so one batch serves every six-plate gel:
@@ -30,7 +30,16 @@ DATANAME="${DATANAME:-final_config_slab_support_5beads_square_rho10_nowalls_1.0_
 INTERACTION=1.0_1.0
 NSTEPS=3000000          # hold length with HOLD_AUTO=0, and the tag of the setup-phase files
 export PRESS_TARGET=1.5
-export COMPRESSIONS="${COMPRESSIONS:-0.10}"
+# Strain levels are given as FACE strains (2026-11-28): FACE_STRAINS = the fraction by which every edge of the cube
+# is shortened, e = 1 - (V/V0)^(1/3). The deck, the file tags (_c<level>, _u<level>) and every diagnostic stay in
+# VOLUMETRIC strain, eps_vol = 1 - (1 - e)^3, rounded to 4 decimals: 0.10 -> 0.271, 0.15 -> 0.3859.
+# COMPRESSIONS (volumetric levels) set in the environment is used as given and FACE_STRAINS is then ignored.
+if [ -z "${COMPRESSIONS:-}" ]; then
+    FACE_STRAINS="${FACE_STRAINS:-0.10}"
+    COMPRESSIONS=$(echo "$FACE_STRAINS" | awk '{for (i = 1; i <= NF; i++) {s = sprintf("%.4f", 1 - (1 - $i)^3); sub(/0+$/, "", s); printf "%s%s", s, (i < NF ? " " : "")}}')
+    echo ">>> FACE_STRAINS=$FACE_STRAINS -> volumetric COMPRESSIONS=$COMPRESSIONS"
+fi
+export COMPRESSIONS
 # Seating (2026-11-17). rg = the plates seat on the Rg faces (the half-density faces), folding the
 # surface fringe onto the dense gel, so the plate closure strains the network on a sharp lattice
 # surface and on the thick fringe of a random gel alike. The strain reference is the free gel's

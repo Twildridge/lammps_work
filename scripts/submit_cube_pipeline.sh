@@ -35,7 +35,7 @@
 #      on the slab job: it copies the final config to input_data/, plates it with
 #      lib/add_more_plates_to_gel.py --layout six_plates and submits isotropic_compression_single.batch.
 #      That batch's defaults are the protocol: plates seated on the Rg faces (SEAT_MODE=rg), eps_vol
-#      0.10 hold -> K, then the free re-swelling (UNLOAD=1) with displacement profiles every 25 tau
+#      hold at face strain 0.10 (eps_vol 0.271; FACE_STRAINS) -> K, then the free re-swelling (UNLOAD=1) with displacement profiles every 25 tau
 #      (DISP_FINE_NFREQ=5000) -> D_m from the joint profile fit (isotropic_compression_single.ipynb,
 #      figures 9 and 9b). The deck stops before the unload if the network took less than half the
 #      applied strain (RG_STRAIN_MIN).
@@ -177,7 +177,7 @@ BRIDGE_JOB=$(sbatch --parsable --dependency=afterany:"$SLAB_JOB" \
     || { echo "ERROR: sbatch of $BRIDGE_BATCH failed; the slab job $SLAB_JOB is running alone -- submit the bridge by hand:"; \
          echo "       cd $COMP_DIR && sbatch --dependency=afterany:$SLAB_JOB --export=ALL,SLAB_JOB=$SLAB_JOB,STEM=$STEM,SLAB_NSTEPS=$SLAB_NSTEPS $BRIDGE_BATCH"; exit 1; }
 BRIDGE_JOB="${BRIDGE_JOB%%;*}"
-echo ">>> bridge job: $BRIDGE_JOB  (afterany:$SLAB_JOB; it plates the cube and submits isotropic_compression_single.batch: SEAT_MODE=rg, eps_vol 0.10, unload with fine profiles)"
+echo ">>> bridge job: $BRIDGE_JOB  (afterany:$SLAB_JOB; it plates the cube and submits isotropic_compression_single.batch: SEAT_MODE=rg, face strain 0.10 = eps_vol 0.271, unload with fine profiles)"
 echo
 squeue -u "$USER" -o "%.10i %.22j %.4t %.10M %.6D %R"
 echo

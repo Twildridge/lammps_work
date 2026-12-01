@@ -12,7 +12,7 @@
 source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 
 # Bulk modulus K(eps) and D_m(eps): the protocol of isotropic_compression_single.batch through a sweep of
-# cumulative VOLUMETRIC strains. Every level is followed by its unload (plates open, free
+# levels given as FACE strains (FACE_STRAINS, default 0.10 0.15 = eps_vol 0.271 0.3859). Every level is followed by its unload (plates open, free
 # re-swelling for UNLOAD_STEPS; 0 = the hold length) and the next level compresses from the
 # reference again: matched compression / re-swelling pairs. Seating as the single batch
 # (SEAT_MODE=rg: the plates fold the surface fringe in while seating, so every level strains the
@@ -25,7 +25,16 @@ DATANAME="${DATANAME:-final_config_slab_support_5beads_square_rho10_nowalls_1.0_
 INTERACTION=1.0_1.0
 NSTEPS=3000000          # hold length with HOLD_AUTO=0, and the tag of the setup-phase files
 export PRESS_TARGET=1.5
-export COMPRESSIONS="${COMPRESSIONS:-0.05 0.075 0.10 0.13 0.16}"
+# Strain levels are given as FACE strains (2026-11-28): FACE_STRAINS = the fraction by which every edge of the cube
+# is shortened, e = 1 - (V/V0)^(1/3). The deck, the file tags (_c<level>, _u<level>) and every diagnostic stay in
+# VOLUMETRIC strain, eps_vol = 1 - (1 - e)^3, rounded to 4 decimals: 0.10 -> 0.271, 0.15 -> 0.3859.
+# COMPRESSIONS (volumetric levels) set in the environment is used as given and FACE_STRAINS is then ignored.
+if [ -z "${COMPRESSIONS:-}" ]; then
+    FACE_STRAINS="${FACE_STRAINS:-0.10 0.15}"
+    COMPRESSIONS=$(echo "$FACE_STRAINS" | awk '{for (i = 1; i <= NF; i++) {s = sprintf("%.4f", 1 - (1 - $i)^3); sub(/0+$/, "", s); printf "%s%s", s, (i < NF ? " " : "")}}')
+    echo ">>> FACE_STRAINS=$FACE_STRAINS -> volumetric COMPRESSIONS=$COMPRESSIONS"
+fi
+export COMPRESSIONS
 export SEAT_MODE="${SEAT_MODE:-rg}"
 export UNLOAD="${UNLOAD:-1}" UNLOAD_STEPS="${UNLOAD_STEPS:-0}" UNLOAD_MARGIN="${UNLOAD_MARGIN:-3.0}"
 # Fine displacement profiles through every unload (every 25 tau, from the start of the retraction): what the D_m

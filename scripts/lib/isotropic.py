@@ -157,7 +157,7 @@ class Config(uni.Config):
     # ---- unload / free re-swelling (deck Phase 2c, 2026-10-28): the diffusivity D_m = (K/M) D_c ----
     DM_UNLOAD: bool = True                # read the level's _u<lvl> files when they exist and fit the re-swelling (fit_Dm_unload)
     DM_N_MODES: int = 3                   # odd cos modes k = 1, 3, 5 of the displacement-profile fit along each axis
-    DM_TRACE_SKIP: float = 0.0            # tau after the plates stop left out of the displacement-profile fit (0 = none)
+    DM_TRACE_SKIP: float = 0.0            # tau after the plates stop before the reference block of the displacement-profile fit (0 = none)
     DM_BOUNDS: tuple = (1e-4, 10.0)       # D_m search interval (sigma^2/tau)
     DM_SERIES_TERMS: int = 40             # odd terms kept in each slab series
     DM_AXIS_SPREAD: float = 2.0           # per-axis D_m fits further apart than this factor: the level's D_m is flagged, not reported as a measurement
@@ -1610,20 +1610,28 @@ def print_summary(cfg, levels):
 #     R(t) = M(t; L_x) M(t; L_y) M(t; L_z),
 #     M(t; L) = sum_{k odd} 8/(k pi)^2 exp(-k^2 pi^2 D_m t / L^2),
 # is what the TRUE volume and the interior osmotic-pressure excess follow.  The cumulative
-# displacement along axis a, referenced to its re-swollen plateau, relaxes in cos(k pi zeta_a)
+# displacement along axis a relaxes towards its re-swollen plateau in cos(k pi zeta_a)
 # (odd k; u = 0 at the centre) at exp(-k^2 pi^2 D_m t / L_a^2) times the transverse factors
 # M(t; L_b) M(t; L_c).  The fundamental (1,1,1) decays at tau_1 = L^2 / (3 pi^2 D_m) for a cube of
 # edge L -- three times faster than a slab of the same thickness.  The lengths are the COMPRESSED
 # Rg edges at the hold end (a plateau, where the Rg edge is exact; UNLOAD_L = 'hold'; 'ref' = the
-# edges the level drove from; 'mean').  Time runs from the start of the retraction; the fitted
-# window starts when the plates have stopped (t_free, + DM_TRACE_SKIP).
+# edges the level drove from; 'mean').  Time runs from the start of the retraction; the reference
+# block is the first one after the plates have stopped (t_free, + DM_TRACE_SKIP).
 #
-# One estimator (2026-11-21): the cumulative displacement profiles per axis and jointly -- the lag
-# u_late(zeta) - u(zeta, t) in cos(k pi zeta) with a free constant per block (the floating gel's COM
-# drift), a time-independent amplitude per mode (the late plateau has not fully relaxed itself) and
-# the transverse factors in the decay.  The joint fit is the headline; the per-axis fits give its
-# range, and a level whose axes disagree by more than DM_AXIS_SPREAD, or whose profile blocks are
-# longer than tau_1, is flagged as not a measurement.
+# One estimator: the cumulative displacement profiles per axis and jointly, in the form of the uniaxial unload fit
+# (uniaxial.fit_Dc_unload; ported 2026-11-28).  The data are the displacement since the block at which the plates
+# stopped, of the atoms now in each bin, against their material coordinate zeta in the compressed gel; the model is
+#     u_a(zeta, t) - u_a(zeta, t_free) = c(t) + sum_{k odd} A_k cos(k pi zeta) [E_k(t_free) - E_k(t)],
+# E_k the decay above (transverse factors included), c(t) a free constant per block (the floating gel's COM drift)
+# and ONE amplitude per mode.  Every block from t_free to the end of the re-swelling is fitted.  The joint fit is the
+# headline; the per-axis fits give its range, and a level whose axes disagree by more than DM_AXIS_SPREAD, or whose
+# profile blocks are longer than tau_1, is flagged as not a measurement.
+# Until 2026-11-28 the data were the LAG behind the mean of the last quarter of the re-swelling, with a second,
+# time-independent amplitude per mode and the last quarter left out of the fit.  On random_10b_cube10_iso_1 the three
+# forms give 0.061 (lag), 0.068 (this one) and 0.054 (this one with a free offset per mode), each +-25-30 % at 95 %
+# by a block bootstrap of its residuals: the first-mode signal there is 0.75-1.0 sigma against a thermal mode
+# amplitude of 0.12-0.15 sigma (equipartition, sqrt(4 kT L / (pi^2 M A))), so the reference block alone carries a
+# 15 % error.  The form matters little once the signal is several sigma.
 # Removed the same day, with the uniaxial thickness-trace fits:
 #   Rg edges, Rg volume strain -- an Rg edge is not the edge length during a transient.  To first
 #     order dL_a,Rg/L_a = (1/V) integral of (3/2)(1 - 4 X_a^2/L_a^2) eps_aa dV: it weights the NORMAL
@@ -1758,7 +1766,7 @@ def fit_Dm_unload(cfg, R, L, U):
     t_start = (tf - t0) * cfg.dt_lj + float(cfg.DM_TRACE_SKIP)
     out = dict(L3=L3, L_hold=Lh, L_start=Ls, L_mode=cfg.UNLOAD_L, t_retract=t0, t_free=tf, n_terms=nt,
                retract_T=(tf - t0) * cfg.dt_lj, hold_T=(U['ts_end'] - tf) * cfg.dt_lj, t_start=t_start)
-    # ---- the cumulative displacement profiles, referenced to the re-swollen plateau ---
+    # ---- the cumulative displacement profiles, referenced to the block at which the plates stopped ----
     prof, fns, ss_tot = {}, {}, 0.0
     kk = 2.0 * np.arange(1, int(cfg.DM_N_MODES) + 1) - 1.0           # odd k: u = 0 at the centre
     for a in [a for a in cfg.AXES if a in U['disp'] and a in L['ax']]:
@@ -1770,58 +1778,62 @@ def fit_Dm_unload(cfg, R, L, U):
         ok = (d['Nc'].min(axis=0) > cfg.Ncount_min) & (z > lo_c + cfg.wall_margin) & (z < hi_c - cfg.wall_margin)
         if ok.sum() < len(kk) + 3:
             continue
-        zeta = (z[ok] - lo_c) / Lc
         tb = (d['ts'] - t0) * cfg.dt_lj
         Wb = float(np.min(np.diff(d['ts']))) * cfg.dt_lj if len(d['ts']) > 1 else 0.0
-        late = d['ts'] >= U['halt_ts']
-        if late.sum() < 1:
-            late[-1] = True
-        u_late = d['u'][late].mean(axis=0)
-        du = (u_late[None, :] - d['u'])[:, ok]                        # the lag still to relax (n_t, n_bins)
-        wb = (tb >= t_start - Wb) & ~late
-        if wb.sum() < 3:
+        i0 = int(np.argmax(tb >= t_start - 1e-9)) if np.any(tb >= t_start - 1e-9) else -1   # the reference block: plates just stopped
+        wb = np.arange(len(tb)) > i0
+        if i0 < 0 or wb.sum() < 3:
             continue
+        # Displacement since the reference block of the atoms NOW in each bin, and their material coordinate in the
+        # compressed gel.  The files hold the cumulative displacement since eps_vol = 0 in fixed bins, so the atoms in
+        # bin z at time t sat at z - y at the reference: y = u(z, t) - u_ref(z - y), two fixed-point passes (the drift
+        # of the floating gel is several sigma; u_ref varies by ~0.02 per sigma).
+        u_ref = d['u'][i0]
+        y_all = d['u'] - u_ref[None, :]
+        for _ in range(2):
+            y_all = d['u'] - np.interp(z[None, :] - y_all, z, u_ref)
+        Yb = y_all[wb][:, ok]                                          # (n_blocks, n_bins)
+        zeta = (z[ok][None, :] - Yb - lo_c) / Lc                       # (n_blocks, n_bins) material coordinate
         ia = 'xyz'.index(a)
         La_, Lb, Lc2 = L3[ia], L3[(ia + 1) % 3], L3[(ia + 2) % 3]
-        S_ = np.cos(np.pi * np.outer(zeta, kk))                        # (n_bins, n_modes)
         tfit = tb[wb]
-        y = du[wb].ravel()
         offs = np.linspace(-Wb, 0.0, 9) if Wb > 0 else np.array([0.0])
-        nB = len(tfit)
-        nk = len(kk)
+        nB, nz, nk = len(tfit), int(ok.sum()), len(kk)
 
-        def decay(D, tfit=tfit, La_=La_, Lb=Lb, Lc2=Lc2, offs=offs):
+        def decay(D, t=tfit, La_=La_, Lb=Lb, Lc2=Lc2, offs=offs):
             """(n_blocks, n_modes): each mode's decay factor averaged over the block window, transverse factors included."""
-            tw = np.clip(np.asarray(tfit, float)[:, None] + offs[None, :], 0.0, None)
+            tw = np.clip(np.atleast_1d(np.asarray(t, float))[:, None] + offs[None, :], 0.0, None)
             trans = (slab_remaining(tw.ravel(), D, Lb, nt) * slab_remaining(tw.ravel(), D, Lc2, nt)).reshape(tw.shape).mean(axis=1)
             return np.exp(-((kk * np.pi / La_) ** 2 * D)[None, None, :] * tw[:, :, None]).mean(axis=1) * trans[:, None]
 
-        # A free constant per block (the floating gel's COM drift) is taken out exactly by centring every block and
-        # every mode shape across the bins, which leaves 2 n_modes unknowns whatever the number of blocks.
-        S0 = S_ - S_.mean(axis=0)
-        Yb = du[wb]
-        ym = Yb.mean(axis=1)
-        yc = (Yb - ym[:, None]).ravel()
+        def growth(D, decay=decay, t_ref=float(tb[i0])):
+            """(n_blocks, n_modes): what each mode has relaxed since the reference block, E_k(t_ref) - E_k(t)."""
+            return decay(D, t=np.array([t_ref])) - decay(D)
 
-        def resid(D, decay=decay, S0=S0, yc=yc, nB=nB, nk=nk, nz=len(zeta)):
-            Ek = decay(D)
-            X = np.concatenate([(Ek[:, None, :] * S0[None, :, :]).reshape(nB * nz, nk),      # the decaying modes
-                                np.tile(S0, (nB, 1))], axis=1)                               # time-independent modes: the late
-            coef = np.linalg.lstsq(X, yc, rcond=None)[0]                                     # plateau has not fully relaxed itself
-            return float(np.sum((X @ coef - yc) ** 2)), coef, X
+        # A free constant per block (the floating gel's COM drift) is taken out exactly by centring every block and
+        # every mode shape across the bins, which leaves n_modes unknowns whatever the number of blocks.
+        S_ = np.cos(np.pi * zeta[:, :, None] * kk[None, None, :])     # (n_blocks, n_bins, n_modes)
+        S0 = S_ - S_.mean(axis=1, keepdims=True)
+        ym = Yb.mean(axis=1)
+
+        def resid(D, Y=None, growth=growth, S0=S0, Yc0=Yb - ym[:, None], nB=nB, nk=nk, nz=nz):
+            """(ss, amplitudes, model) at D; Y = another (n_blocks, n_bins) data set on the same design (bootstrap)."""
+            yc = (Yc0 if Y is None else Y - Y.mean(axis=1, keepdims=True)).ravel()
+            X = (growth(D)[:, None, :] * S0).reshape(nB * nz, nk)
+            coef = np.linalg.lstsq(X, yc, rcond=None)[0]
+            mod = X @ coef
+            return float(np.sum((mod - yc) ** 2)), coef, mod.reshape(nB, nz)
 
         D, at_bound = _search_D(lambda lg, resid=resid: resid(np.exp(lg))[0], cfg.DM_BOUNDS)
-        ss, coef, X = resid(D)
-        ss_t = float(np.sum((y - y.mean()) ** 2))
-        # each fitted block projected on the modes (a constant + the cosines): the data of the time view (fig_Dm_time)
-        Xp = np.column_stack([np.ones(len(zeta)), S_])
-        proj = np.array([np.linalg.lstsq(Xp, row, rcond=None)[0][1:] for row in du[wb]])
-        mc = (X @ coef).reshape(nB, len(zeta))
-        consts = ym - (decay(D) * coef[:nk] + coef[nk:]) @ S_.mean(axis=0)
-        prof[a] = dict(Dm=D, at_bound=at_bound, R2=float(1.0 - ss / ss_t) if ss_t > 0 else np.nan, amps=coef[:nk],
-                       late_amps=coef[nk:], consts=consts, zeta=zeta, z=z[ok], t=tb, fit=wb, late=late, du=du,
-                       model=mc + ym[:, None], L=La_, kk=kk, W=Wb, lo_c=lo_c, Lc=Lc, n_blocks=nB, fine=bool(d.get('fine')),
-                       proj=proj, decay=decay, tau1_axis=1.0 / (D * np.pi ** 2 * (1 / La_ ** 2 + 1 / Lb ** 2 + 1 / Lc2 ** 2)))
+        ss, coef, mc = resid(D)
+        ss_t = float(np.sum((Yb - ym[:, None]) ** 2))
+        # each block projected on the modes (a constant + the cosines): the data of the time view (fig_Dm_time)
+        proj = np.array([np.linalg.lstsq(np.column_stack([np.ones(nz), S_[i]]), Yb[i], rcond=None)[0][1:] for i in range(nB)])
+        consts = ym - np.einsum('bk,bk->b', growth(D) * coef, S_.mean(axis=1))
+        prof[a] = dict(Dm=D, at_bound=at_bound, R2=float(1.0 - ss / ss_t) if ss_t > 0 else np.nan, amps=coef, consts=consts,
+                       zeta=zeta, z=z[ok], t=tfit, t_ref=float(tb[i0]), y=Yb, model=mc + ym[:, None], L=La_, kk=kk, W=Wb,
+                       lo_c=lo_c, Lc=Lc, n_blocks=nB, fine=bool(d.get('fine')), proj=proj, decay=decay, growth=growth,
+                       resid=resid, tau1_axis=1.0 / (D * np.pi ** 2 * (1 / La_ ** 2 + 1 / Lb ** 2 + 1 / Lc2 ** 2)))
         fns[a] = resid
         ss_tot += ss_t
     if not prof:
@@ -1854,8 +1866,8 @@ def _dm_warning(F):
 
 
 def fig_Dm(cfg, R, L):
-    """The free re-swelling after the hold (deck Phase 2c) and its D_m: the cumulative displacement lag
-    u_late - u(zeta, t) along each axis with the cos(k pi zeta) model, and the numbers."""
+    """The free re-swelling after the hold (deck Phase 2c) and its D_m: the displacement since the plates stopped,
+    u(zeta, t) - u(zeta, t_free), along each axis with the cos(k pi zeta) model, and the numbers."""
     F = L.get('Dm')
     if F is None:
         print('D_m figure skipped (no unload displacement profiles for this level)')
@@ -1868,7 +1880,7 @@ def fig_Dm(cfg, R, L):
                  f"(joint profile fit; per axis {sig(F['Dm_lo'])} to {sig(F['Dm_hi'])}),  $\\tau_1 = L^2/(3\\pi^2 D_m)$ = {F['tau1']:.0f} $\\tau$"
                  f"   |   {cfg.sim_name}" + (f"\n{warn}" if warn else ''), fontsize=13, fontweight='bold', color=WONG['vermillion'] if warn else 'k')
     cmap = plt.cm.viridis
-    tf_all = np.concatenate([Pa['t'][Pa['fit']] for Pa in F['prof'].values()])
+    tf_all = np.concatenate([Pa['t'] for Pa in F['prof'].values()])
     norm = Normalize(vmin=tf_all.min(), vmax=tf_all.max())
     panels = []
     for j, a in enumerate(axs_):
@@ -1879,17 +1891,18 @@ def fig_Dm(cfg, R, L):
             ax.text(0.5, 0.5, f'no displacement profile along {a}', transform=ax.transAxes, ha='center', va='center', fontsize=12)
             ax.set_axis_off()
             continue
-        tf = Pa['t'][Pa['fit']]
+        tf = Pa['t']
         show = np.arange(len(tf))                                    # fine-cadence files: 14 blocks, evenly spaced in log time
         if len(tf) > 14:
             show = np.unique(np.round(np.geomspace(1, len(tf), 14)).astype(int) - 1)
         for i in show:
-            ti, row, mrow, c0 = tf[i], Pa['du'][Pa['fit']][i], Pa['model'][i], Pa['consts'][i]
+            ti, row, mrow, c0 = tf[i], Pa['y'][i], Pa['model'][i], Pa['consts'][i]
             c = cmap(norm(ti))
-            ax.plot(Pa['zeta'], (row - c0) / Pa['L'], 'o', color=c, ms=3.5, alpha=0.5)
-            ax.plot(Pa['zeta'], (mrow - c0) / Pa['L'], '-', color=c, lw=1.4)
+            ax.plot(Pa['zeta'][i], (row - c0) / Pa['L'], 'o', color=c, ms=3.5, alpha=0.5)
+            ax.plot(Pa['zeta'][i], (mrow - c0) / Pa['L'], '-', color=c, lw=1.4)
         ax.axhline(0, color='k', lw=0.8, alpha=0.5)
-        ax.set(xlabel=fr'$\zeta$ along {a} (compressed gel)', ylabel=fr'lag  $[u_{a}^{{\rm late}}-u_{a}(t)]/L_{a}$', xlim=(0, 1))
+        ax.set(xlabel=fr'$\zeta$ along {a} (compressed gel)',
+               ylabel=fr'$[u_{a}(t)-u_{a}(t_{{\rm free}})]/L_{a}$', xlim=(0, 1))
         ax.set_title(fr'({"abc"[j]}) along {a}:  $D_m$ = {sig(Pa["Dm"])},  $R^2$ = {sig(Pa["R2"])}', fontsize=12, color=AX_COLOR[a])
         ax.grid(alpha=0.3)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
@@ -1916,8 +1929,8 @@ def fig_Dm(cfg, R, L):
 
 
 def fig_Dm_time(cfg, R, L):
-    """The profile fit of fig_Dm against TIME: each fitted block's lag profile projected on the cosine modes gives one
-    amplitude per mode; the first mode's (dots) against the fit, late amplitude + B_1 x decay (line), one panel per
+    """The profile fit of fig_Dm against TIME: each fitted block's profile projected on the cosine modes gives one
+    amplitude per mode; the first mode's (dots) against the fit, A_1 [E_1(t_free) - E_1(t)] (line), one panel per
     axis, residuals underneath.  Same data and same fit as fig_Dm -- a second view of it, not a second estimate."""
     F = L.get('Dm')
     if F is None:
@@ -1930,18 +1943,17 @@ def fig_Dm_time(cfg, R, L):
     for j, a in enumerate(axs_):
         Pa = F['prof'][a]
         ax, axr = axes[0, j], axes[1, j]
-        t = Pa['t'][Pa['fit']]
+        t = Pa['t']
         dat = Pa['proj'][:, 0]
-        mod = Pa['late_amps'][0] + Pa['amps'][0] * Pa['decay'](Pa['Dm'])[:, 0]
-        tm = np.linspace(t.min(), t.max(), 200)
+        mod = Pa['amps'][0] * Pa['growth'](Pa['Dm'])[:, 0]
         ax.plot(t, dat, 'o', color=AX_COLOR[a], ms=6 if len(t) < 60 else 3, alpha=0.8, label='each block projected on the modes, $a_1(t)$')
         ax.plot(t, mod, '-', color='k', lw=2.0, label=fr'fit: $D_m$ = {sig(Pa["Dm"])}')
         axr.plot(t, dat - mod, 'o', color=AX_COLOR[a], ms=5)
         axr.axhline(0.0, color='k', lw=0.8)
         ax.axvline(F['retract_T'], color='0.4', ls='-.', lw=1.0, label='plates stopped')
-        ax.set_title(fr'({"abc"[j]}) along {a}: first-mode lag,  $\tau_1$ = {Pa["tau1_axis"]:.0f} $\tau$ at this $D_m$,  blocks {Pa["W"]:.0f} $\tau$',
+        ax.set_title(fr'({"abc"[j]}) along {a}: first mode,  $\tau_1$ = {Pa["tau1_axis"]:.0f} $\tau$ at this $D_m$,  blocks {Pa["W"]:.0f} $\tau$',
                      fontsize=12, color=AX_COLOR[a])
-        ax.set_ylabel(r'first-mode lag  ($\sigma$)' if j == 0 else '')
+        ax.set_ylabel(r'first mode of $u(t)-u(t_{\rm free})$  ($\sigma$)' if j == 0 else '')
         axr.set_ylabel(r'data $-$ fit' if j == 0 else '')
         axr.set_xlabel(r'$t$ since the retraction began  ($\tau$)')
         ax.grid(alpha=0.3); axr.grid(alpha=0.3)
