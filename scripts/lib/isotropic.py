@@ -1865,6 +1865,25 @@ def _dm_warning(F):
     return ('NOT A MEASUREMENT: ' + ';  '.join(w)) if w else ''
 
 
+def _dm_profile_panel(ax, Pa, a, norm, cmap, n_max=14):
+    """One axis of the D_m fit on `ax`: the displacement since the plates stopped over the series length, against the
+    material coordinate of the compressed gel, one curve per block (dots = data, line = the cos(k pi zeta) model, each
+    block's free constant removed), coloured by time.  At most n_max blocks, evenly spaced in log time."""
+    tf = Pa['t']
+    show = np.arange(len(tf))
+    if len(tf) > n_max:
+        show = np.unique(np.round(np.geomspace(1, len(tf), n_max)).astype(int) - 1)
+    for i in show:
+        ti, row, mrow, c0 = tf[i], Pa['y'][i], Pa['model'][i], Pa['consts'][i]
+        c = cmap(norm(ti))
+        ax.plot(Pa['zeta'][i], (row - c0) / Pa['L'], 'o', color=c, ms=3.5, alpha=0.5)
+        ax.plot(Pa['zeta'][i], (mrow - c0) / Pa['L'], '-', color=c, lw=1.4)
+    ax.axhline(0, color='k', lw=0.8, alpha=0.5)
+    ax.set(xlabel=fr'$\zeta$ along {a} (compressed gel)',
+           ylabel=fr'$[u_{a}(t)-u_{a}(t_{{\rm free}})]/L_{a}$', xlim=(0, 1))
+    ax.grid(alpha=0.3)
+
+
 def fig_Dm(cfg, R, L):
     """The free re-swelling after the hold (deck Phase 2c) and its D_m: the displacement since the plates stopped,
     u(zeta, t) - u(zeta, t_free), along each axis with the cos(k pi zeta) model, and the numbers."""
@@ -1891,20 +1910,8 @@ def fig_Dm(cfg, R, L):
             ax.text(0.5, 0.5, f'no displacement profile along {a}', transform=ax.transAxes, ha='center', va='center', fontsize=12)
             ax.set_axis_off()
             continue
-        tf = Pa['t']
-        show = np.arange(len(tf))                                    # fine-cadence files: 14 blocks, evenly spaced in log time
-        if len(tf) > 14:
-            show = np.unique(np.round(np.geomspace(1, len(tf), 14)).astype(int) - 1)
-        for i in show:
-            ti, row, mrow, c0 = tf[i], Pa['y'][i], Pa['model'][i], Pa['consts'][i]
-            c = cmap(norm(ti))
-            ax.plot(Pa['zeta'][i], (row - c0) / Pa['L'], 'o', color=c, ms=3.5, alpha=0.5)
-            ax.plot(Pa['zeta'][i], (mrow - c0) / Pa['L'], '-', color=c, lw=1.4)
-        ax.axhline(0, color='k', lw=0.8, alpha=0.5)
-        ax.set(xlabel=fr'$\zeta$ along {a} (compressed gel)',
-               ylabel=fr'$[u_{a}(t)-u_{a}(t_{{\rm free}})]/L_{a}$', xlim=(0, 1))
+        _dm_profile_panel(ax, Pa, a, norm, cmap)
         ax.set_title(fr'({"abc"[j]}) along {a}:  $D_m$ = {sig(Pa["Dm"])},  $R^2$ = {sig(Pa["R2"])}', fontsize=12, color=AX_COLOR[a])
-        ax.grid(alpha=0.3)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
     sm.set_array([])
     fig.colorbar(sm, ax=panels, pad=0.01, shrink=0.9, label=r'$t$ since the retraction ($\tau$)')
@@ -2004,6 +2011,81 @@ def fig_Dm_sweep(cfg, R, levels):
     smart_legend(axK, fontsize=11)
     return _save(fig, cfg, 'sweep_Dm')
 
+
+
+def fig_Dm_profiles_sweep(cfg, R, levels):
+    """The data behind every D_m of fig_Dm_sweep: one row per level, one panel per profile axis, the displacement
+    profiles of the free re-swelling since the plates stopped with the cos(k pi zeta) fit (the panels of fig_Dm).
+    The counterpart of the per-level panels of uni.fig_Dc_sweep."""
+    hd = [L for L in _usable(levels) if L.get('Dm') is not None]
+    if not hd:
+        print('D_m profile figure skipped (no level has unload displacement profiles)')
+        return None
+    axs_ = list(cfg.AXES[:3])
+    fig, axes = plt.subplots(len(hd), len(axs_), figsize=(6.6 * len(axs_) + 1.2, 5.4 * len(hd) + 0.8), squeeze=False,
+                             constrained_layout=True)
+    fig.suptitle(f'Free re-swelling displacement profiles and the $D_m$ fit, every level (unload, files _u<level>)  |  {cfg.sim_name}',
+                 fontsize=13, fontweight='bold')
+    cmap = plt.cm.viridis
+    for i, L in enumerate(hd):
+        F = L['Dm']
+        tf_all = np.concatenate([Pa['t'] for Pa in F['prof'].values()])
+        norm = Normalize(vmin=tf_all.min(), vmax=tf_all.max())
+        warn = _dm_warning(F)
+        for j, a in enumerate(axs_):
+            ax = axes[i, j]
+            Pa = F['prof'].get(a)
+            if Pa is None:
+                ax.text(0.5, 0.5, f'no displacement profile along {a}', transform=ax.transAxes, ha='center', va='center', fontsize=12)
+                ax.set_axis_off()
+                continue
+            _dm_profile_panel(ax, Pa, a, norm, cmap)
+            ax.set_title(fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])} (_c{L['lvl']}), along {a}:  $D_m$ = {sig(Pa['Dm'])},  $R^2$ = {sig(Pa['R2'])}"
+                         + ('  (bound)' if Pa['at_bound'] else ''), fontsize=12, color=AX_COLOR[a])
+        sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
+        sm.set_array([])
+        fig.colorbar(sm, ax=list(axes[i]), pad=0.01, shrink=0.9).set_label(
+            fr"$t$ since the retraction ($\tau$)" + '\n' + fr"joint $D_m$ = {sig(F['Dm'])}" + ('\nFLAGGED' if warn else ''),
+            fontsize=12, color=WONG['vermillion'] if warn else 'k')
+        if warn:
+            print(f"  _c{L['lvl']}: {warn}")
+    return _save(fig, cfg, 'sweep_Dm_profiles')
+
+
+def fig_Dm_time_sweep(cfg, R, levels):
+    """The same fits against TIME, every level overlaid (colour = level), one column per profile axis: the first-mode
+    amplitude of each block's profile (dots) and the fit A_1 [E_1(t_free) - E_1(t)] (line); residuals underneath.
+    A second view of the fits of fig_Dm_profiles_sweep, not a second estimate (fig_Dm_time for one level)."""
+    hd = [L for L in _usable(levels) if L.get('Dm') is not None]
+    if not hd:
+        print('D_m time view skipped (no level has unload displacement profiles)')
+        return None
+    axs_ = [a for a in cfg.AXES[:3] if any(a in L['Dm']['prof'] for L in hd)]
+    fig, axes = plt.subplots(2, len(axs_), figsize=(6.6 * len(axs_), 7.8), sharex='col', squeeze=False, constrained_layout=True,
+                             gridspec_kw=dict(height_ratios=[3, 1.25]))
+    for j, a in enumerate(axs_):
+        ax, axr = axes[0, j], axes[1, j]
+        for L in hd:
+            Pa = L['Dm']['prof'].get(a)
+            if Pa is None:
+                continue
+            col = level_color(levels.index(L))
+            t, dat = Pa['t'], Pa['proj'][:, 0]
+            mod = Pa['amps'][0] * Pa['growth'](Pa['Dm'])[:, 0]
+            ax.plot(t, dat, 'o', color=col, ms=5 if len(t) < 60 else 2.5, alpha=0.6)
+            ax.plot(t, mod, '-', color=col, lw=2.0,
+                    label=fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])}:  $D_m$ = {sig(Pa['Dm'])},  $\tau_1$ = {Pa['tau1_axis']:.0f} $\tau$")
+            axr.plot(t, dat - mod, 'o', color=col, ms=4 if len(t) < 60 else 2.5, alpha=0.6)
+        axr.axhline(0.0, color='k', lw=0.8)
+        ax.set_title(fr'({"abc"[j]}) along {a}: first mode', fontsize=13, color=AX_COLOR[a])
+        ax.set_ylabel(r'first mode of $u(t)-u(t_{\rm free})$  ($\sigma$)' if j == 0 else '')
+        axr.set_ylabel(r'data $-$ fit' if j == 0 else '')
+        axr.set_xlabel(r'$t$ since the retraction began  ($\tau$)')
+        ax.grid(alpha=0.3); axr.grid(alpha=0.3)
+        ax.legend(fontsize=10, loc='best')
+    fig.suptitle(f'Re-swelling profile fits against time, every level (dots = each block projected on the modes, line = the fit)\n'
+                 f'{cfg.sim_name}', fontsize=12, fontweight='bold')
+    return _save(fig, cfg, 'sweep_Dm_time')
 
 # ===========================================================================
 #  11. NETWORK ANISOTROPY

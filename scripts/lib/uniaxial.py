@@ -105,6 +105,23 @@ def setup_style():
         'xtick.labelsize': 23, 'ytick.labelsize': 23, 'legend.fontsize': 23,
         'figure.titlesize': 22, 'axes.unicode_minus': False,
     })
+    _patch_log_minor_labels()
+
+
+def _patch_log_minor_labels():
+    """Non-decade labels of a log axis ('6 x 10^-2', drawn when the axis spans less than a decade) are written by
+    matplotlib as $\\mathdefault{6\\times10^{-2}}$, and with mathtext.fontset 'cm' the \\mathdefault font has no \\times glyph
+    ("Font 'default' does not have a glyph for '\\times'", a dummy box in the label).  Take the \\times out of the
+    \\mathdefault group so it comes from the cm symbol font.  Applied once, to every log axis."""
+    from matplotlib.ticker import LogFormatterSciNotation as F
+    orig = getattr(F, '_non_decade_format', None)
+    if orig is None or getattr(orig, '_times_patched', False):
+        return
+
+    def _non_decade_format(self, *a, **k):
+        return orig(self, *a, **k).replace(r'\times', r'}\times\mathdefault{')
+    _non_decade_format._times_patched = True
+    F._non_decade_format = _non_decade_format
 
 
 # ===========================================================================

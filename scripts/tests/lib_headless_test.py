@@ -169,7 +169,7 @@ for f in (iso.fig_volfrac_sweep, iso.fig_total_stress_sweep, iso.fig_partial_str
           iso.fig_thermo_pressure_sweep, iso.fig_osmotic_pressure_sweep):
     f(cfgb, Rb, LB, axes=cfgb.AXES)
     plt.close('all')
-for f in (iso.fig_plates_sweep, iso.fig_K_sweep, iso.fig_stress_strain_sweep, iso.fig_isotropy_sweep, iso.fig_Dm_sweep,
+for f in (iso.fig_plates_sweep, iso.fig_K_sweep, iso.fig_stress_strain_sweep, iso.fig_isotropy_sweep, iso.fig_Dm_sweep, iso.fig_Dm_profiles_sweep, iso.fig_Dm_time_sweep,
           iso.fig_closure_sweep, iso.fig_wet_pistons_sweep):
     assert f(cfgb, Rb, LB) is not None, f.__name__
     plt.close('all')
