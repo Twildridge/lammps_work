@@ -87,7 +87,7 @@ The standard compression workflow: drained consolidation at constant bath pressu
 
 Batches:
 - `uniaxial_compression_single.batch`: one level (ε = 0.10), flat hold of 8 M steps (`NSTEPS_OVERRIDE` changes it; 50 k τ > 3 τ₁ of the hold's slow mode), `DISP_FINE_NFREQ=5000` (displacement profiles every 25 τ on hold and unload), `UNLOAD=1 UNLOAD_STEPS=14000000` (70 k τ = 4.1 τ₁ at D_c 0.12, L 142), `--time=28:00:00`. `DATANAME` comes from the environment; the default is the 5-bead rot45 `_two_pist_pm40` stem.
-- `uniaxial_compression_sweep.batch`: `COMPRESSIONS="0.10 0.15 0.20 0.3 0.4 0.5 0.7"`, auto-sized holds, 48 h. For a short trial use `COMPRESSIONS="0.05"`, `HOLD_AUTO=0` and a small `NSTEPS`.
+- `uniaxial_compression_sweep.batch`: `COMPRESSIONS="0.10 0.15 0.20 0.30 0.40"`, auto-sized holds, each level followed by its unload (`UNLOAD=1 UNLOAD_STEPS=4000000`, the source of D_c and κ per level; the next level compresses from the reference again), `DISP_FINE_NFREQ=5000`, 48 h. Since 2026-12-02 the default gel is the wide random 10-bead slab, with `SEAT_MODE=rg UNLOAD_MARGIN=8`; `DATANAME`, `COMPRESSIONS` and these knobs are read from the environment (a lattice gel: `SEAT_MODE=bb UNLOAD_MARGIN=0`; the cumulative sweep without unloads: `UNLOAD=0`). About 37 M steps on the default gel, 27 to 36 h on 6 nodes. For a short trial use `COMPRESSIONS="0.05"`, `HOLD_AUTO=0` and a small `NSTEPS_OVERRIDE` and `UNLOAD_STEPS`.
 - `uniaxial_compression_random.batch`: the single protocol on the random periodic slab (9 M hold, 25 M-step unload, 48 h).
 - `chain_random_periodic.batch`: the bridge job that converts an equilibrated slab and submits the two-piston runs ([Pipelines](#pipelines)).
 
@@ -329,11 +329,11 @@ The section to edit is below the `source` line:
 
 ```bash
 FOLDER=uniaxial_compression
-DATANAME=final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002_two_pist
+DATANAME="${DATANAME:-final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40}"
 INTERACTION=1.0_1.0
-NSTEPS=9000000          # fallback hold with HOLD_AUTO=0, and the tag of the setup-phase files
+NSTEPS="${NSTEPS_OVERRIDE:-9000000}"          # fallback hold with HOLD_AUTO=0
 export PRESS_TARGET=1.5
-export COMPRESSIONS="0.10 0.15 0.20 0.3 0.4 0.5 0.7"
+export COMPRESSIONS="${COMPRESSIONS:-0.10 0.15 0.20 0.30 0.40}"
 ```
 
 - **`DATANAME`**: the filename of the `.data` file in `lammps_data/input_data/`, without the `.data` extension. A driver can point `run_lammps.sh` at another folder with `LAMMPS_INPUT_DATA_OVERRIDE`; `calibration_sweep.sh` uses `input_data/calibration_sweep/` for its ~370 prep files and run symlinks. Several batches read `DATANAME` from the environment, so one batch serves every gel: `DATANAME=<stem> sbatch <batch>`.

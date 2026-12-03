@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=uniax_comp
+#SBATCH --job-name=uniaxial_compression_sweep
 #SBATCH --partition=compute
 #SBATCH --account=csb197
 #SBATCH --nodes=6
@@ -11,19 +11,49 @@
 #POD --nodes=4 --ntasks-per-node=40 --cpus-per-task=1 --time=192:00:00   # Pod allocation (submit with lsbatch); provisional: 4x the Expanse time, not yet timed on Pod
 source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 
-# Two-piston compression STRAIN SWEEP: the stress-strain curve. Both reservoirs at PRESS_TARGET;
-# each level closes the gap to the next cumulative strain (symmetric drive, DRIVE_SPLIT 0.5),
-# freezes the plates and holds for an auto-sized hold (HOLD_AUTO=1, tau_1 = L^2/(pi^2 D_c));
-# files _<hold>_c<strain>. Solvent expelled by the compression raises the feed piston by about
-# strain x L0: the converter's margin_feed must cover the deepest level or the box-face halt ends
-# the run. Short trial first: COMPRESSIONS="0.05", HOLD_AUTO=0 and a small NSTEPS.
-# Analysis: uniaxial_compression_sweep.ipynb.
+# Two-piston compression STRAIN SWEEP: M, G, D_c and kappa against strain. Both reservoirs at
+# PRESS_TARGET; each level closes the plate gap by strain x L0_bb (symmetric drive, DRIVE_SPLIT 0.5),
+# freezes the plates and holds for an auto-sized hold (HOLD_AUTO=1; files _<hold>_c<strain>). Since
+# 2026-12-02 every level is followed by its unload (UNLOAD=1): plates back to the seated gap plus
+# UNLOAD_MARGIN per plate, free re-swelling for UNLOAD_STEPS (files _<hold>_u<strain>), and the next
+# level compresses from the reference again: matched compression / re-swelling pairs, as
+# isotropic_compression_sweep.batch. The unload is where D_c and kappa of a level come from
+# (uniaxial_compression_sweep.ipynb, figures 10 and 11); UNLOAD=0 gives the cumulative sweep without
+# them (holds only, about 0.4 of the cost).
+#
+# DATANAME, COMPRESSIONS and the knobs below come from the environment when set, so one batch serves
+# every gel: DATANAME=<stem> COMPRESSIONS="0.05 0.10" sbatch uniaxial_compression_sweep.batch
+# Defaults (2026-12-02): the wide random 10-bead slab (the gel of uniaxial_compression_single.ipynb,
+# RUN_ID random_16M_comp_1; before: the 5-bead lattice slab
+# final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002_two_pist with
+# COMPRESSIONS "0.10 0.15 0.20 0.3 0.4 0.5 0.7", bb seating, no unload). That gel has 13-16 sigma of
+# surface fringe, so it needs SEAT_MODE=rg (bb stops at the FRINGE_MAX guard) and, with the unload,
+# UNLOAD_MARGIN 8 (about half the fringe) so the plates clear the re-swelling gel. A lattice gel:
+# SEAT_MODE=bb UNLOAD_MARGIN=0.
+#
+# Lengths on the default gel (L0_bb about 80, 769 k atoms, 6 nodes, about 1.3 M steps/h): holds
+# 3.6 / 3.2 / 2.8 / 2.2 / 1.6 M steps, five unloads of 4 M (4.3 tau_1 = L^2/(pi^2 D_c) at the unload
+# D_c 0.123 of job 55793779), setup 2.4 M: about 37 M steps, 27 to 36 h. The deck has no wall_timeout:
+# a run that outgrows the limit loses the end of its last unload (post-processed as PARTIAL).
+# The log's "headroom ... of expelled solvent" line is not a limit here: the wet pistons moved less
+# than 0.1 sigma through the hold and the unload of job 55793779 (the plates vacate the volume the
+# solvent leaves), and the 2026-09-24 lattice sweep ran to 0.7 with a printed headroom of 0.10.
+# Short trial: COMPRESSIONS="0.05", HOLD_AUTO=0, UNLOAD_STEPS and NSTEPS small.
+# Analysis: scripts/uniaxial_compression_sweep.ipynb (COMP_LEVELS = the strings of COMPRESSIONS).
 
 FOLDER=uniaxial_compression
-DATANAME=final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002_two_pist
+DATANAME="${DATANAME:-final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40}"
 INTERACTION=1.0_1.0
-NSTEPS=9000000          # fallback hold with HOLD_AUTO=0, and the tag of the setup-phase files
+NSTEPS="${NSTEPS_OVERRIDE:-9000000}"          # fallback hold with HOLD_AUTO=0, and the NSTEPS the plotters are called with
 export PRESS_TARGET=1.5
-export COMPRESSIONS="0.10 0.15 0.20 0.3 0.4 0.5 0.7"
+export COMPRESSIONS="${COMPRESSIONS:-0.10 0.15 0.20 0.30 0.40}"   # the strings are the file tags: _c0.10 ... _c0.40
+export HOLD_AUTO="${HOLD_AUTO:-1}"
+export SEAT_MODE="${SEAT_MODE:-rg}"            # plates seated SEAT_GAP_RG (deck default 2.5 sigma) outside the Rg faces
+export UNLOAD="${UNLOAD:-1}" UNLOAD_STEPS="${UNLOAD_STEPS:-4000000}" UNLOAD_MARGIN="${UNLOAD_MARGIN:-8}"
+# Fine displacement profiles (every 25 tau) on every hold and unload, and the drive-stage profiles:
+# what the unload D_c fit reads. 0 = off.
+export DISP_FINE_NFREQ="${DISP_FINE_NFREQ:-5000}"
 
+echo ">>> DATANAME=$DATANAME"
+echo ">>> COMPRESSIONS=$COMPRESSIONS  HOLD_AUTO=$HOLD_AUTO  SEAT_MODE=$SEAT_MODE  UNLOAD=$UNLOAD UNLOAD_STEPS=$UNLOAD_STEPS UNLOAD_MARGIN=$UNLOAD_MARGIN"
 bash "$LAMMPS_WORK_DIR/scripts/run_lammps.sh" "$FOLDER" "$DATANAME" "$INTERACTION" "$NSTEPS"
