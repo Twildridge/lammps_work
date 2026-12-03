@@ -44,6 +44,9 @@
 #   (support and load piston are transparent to solvent), so the FEED PISTON RISES
 #   by ~ strain*L0 -- the converter's margin_feed must cover the deepest level (the
 #   converter prints the limit; a box-face halt guards the run).
+#   (2026-12-02: that is an upper bound.  In the finished runs the wet pistons moved < 0.1 sigma
+#   at eps 0.10, job 55793779, and the 2026-09-24 sweep reached eps 0.7 on a printed headroom of
+#   0.10: with the symmetric drive the plates vacate the volume the solvent leaves.)
 #
 # PISTON LAW (paper's Eq. 3, per wet piston; see PHASE 1):
 #   setforce 0 0 NULL + aveforce NULL NULL v_fz + nve;   fz = -/+ P*lx*ly/N - C_pist*vcm(z)
@@ -53,7 +56,8 @@
 #   - Phase 0:    read + brief minimize + short Langevin NVT (mobile), all pistons frozen.
 #   - Phase 1:    NPT-PISTON SETTLE of both wet pistons at P_target (Langevin on mobile).
 #   - Phase 1.25: SYMMETRIC SEATING: load piston DOWN + support UP over t_seat to
-#                 contact_gap from the outermost gel beads; settle; record L0_bb,
+#                 contact_gap from the gel faces (seat_mode rg, the default since 2026-12-02:
+#                 the Rg faces; bb: the outermost gel beads); settle; record L0_bb,
 #                 piston_seat_z and the load-piston reference preload.
 #   - Phase 1.5:  epsilon = 0 REFERENCE window (_ref files; wet pistons live).
 #   - Phase 2:    the strain SWEEP of uniaxial_compression_one_pist.lmp, unchanged in logic:
@@ -155,29 +159,30 @@ variable save_strained index 1
 
 # ----- Phase 1.25: seating -----
 variable contact_gap_bb equal 1.12        # seat_mode bb: plates stop this far (= WCA cutoff) short of the outermost gel bead
-variable seat_gap_rg  index 2.5           # seat_mode rg: plates stop this far outside the Rg face (-var seat_gap_rg / SEAT_GAP_RG).
-#   2026-11-24, was 1.12 (pass 1.12 to repeat an older run), as isotropic_compression.lmp.  A plate 1.12 sigma
-#   from the Rg face compresses the network, because the polymer is depleted next to the plate: job 55793779
-#   (wide random 10-bead slab) Rg thickness 78.90 -> 75.02, 1.9 sigma per face, pre-strain 0.049; on the cube
-#   of job 56000507 the same seating raised the density of the whole interior by 9 to 15 %.  The free Rg
-#   thickness of that slab is kept at about 3.1 sigma; at 2.5 the predicted pre-strain is about 1.5 %.  The
+variable seat_gap_rg  index 1.12          # seat_mode rg: plates stop this far outside the Rg face (-var seat_gap_rg / SEAT_GAP_RG).
+#   1.12 again since 2026-12-02 (the author's choice: the seating of job 55793779, the run behind M = 0.197, so
+#   new runs share its reference state).  It was 2.5 from 2026-11-24 to 2026-12-02 and no production run of THIS
+#   deck used that value; isotropic_compression.lmp keeps 2.5.  A plate 1.12 sigma from the Rg face compresses
+#   the network, because the polymer is depleted next to the plate: job 55793779 (wide random 10-bead slab) Rg
+#   thickness 78.90 -> 75.02, 1.9 sigma per face, pre-strain 0.049 (prestrain_max 0.10 is the limit).  The free
+#   Rg thickness of that slab is kept at about 3.1 sigma; pass 2.5 for a predicted pre-strain of about 1.5 %.  The
 #   actual values are on the `>>> reference check` line.  contact_gap (below, after seat_mode) = the one in use.
 variable t_seat       index 143000        # common approach time (steps)
 # seat_mode = which gel face the plates seat on (2026-11-16; SEAT_MODE in the batch; as isotropic_compression.lmp).
 # The strain bookkeeping is the bounding box in BOTH modes: L0_bb is the BB thickness of the SEATED gel,
 # the drive closes the plate gap by strain x L0_bb, and the plates are the bounding box from then on.
-#   bb (default): the outermost polymer bead (window mean, see l0_avg_steps).  Zero-load reference; right
-#       for a sharp surface (rot45 lattices: outermost bead ~2 sigma beyond the half-density face).  On a
-#       diffuse surface the closure goes into the fringe instead of the network (see fringe_max).
-#   rg: the Rg face, COM +/- L_rg/2, which is the half-density face within ~1 sigma on both the rot45 and
-#       the wide random gels; the plates stop seat_gap_rg outside it (2.5 since 2026-11-24, 1.12 before).
+#   bb (the default until 2026-12-02): the outermost polymer bead (window mean, see l0_avg_steps).  Zero-load
+#       reference; right for a sharp surface (rot45 lattices: outermost bead ~2 sigma beyond the half-density
+#       face).  On a diffuse surface the closure goes into the fringe instead of the network (see fringe_max).
+#   rg (default since 2026-12-02): the Rg face, COM +/- L_rg/2, which is the half-density face within ~1 sigma
+#       on both the rot45 and the wide random gels; the plates stop seat_gap_rg outside it (default 1.12).
 #       The plates fold the fringe onto the dense gel during the seating, so the
 #       reference is the gel in contact with the plates: it carries a small preload and pre-strain, both
 #       printed after the settle (`>>> reference check`) and subtracted by the analysis (the reference
 #       window records the preload; moduli are increments from it).  prestrain_max stops the run there
 #       when the seating alone has compressed the network by more than that (Rg thickness, seated vs free).
 #       With unload = 1 give the plates room to let the gel re-swell freely: UNLOAD_MARGIN ~ half the fringe.
-variable seat_mode     index bb
+variable seat_mode     index rg
 variable prestrain_max index 0.10
 if "${seat_mode} == bb" then &
     "variable seat_rg equal 0" &
@@ -208,8 +213,8 @@ variable nsteps_settle index 1000000      # both plates fixed before the epsilon
 variable l0_avg_steps index 500000
 
 # ----- credit guards (2026-11-16; FRINGE_MAX / RG_STRAIN_MIN in the batch; 0 = that guard off) -----
-# The plates seat on the OUTERMOST polymer bead, so a gel with a diffuse surface spends its plate
-# closure on the fringe between the outermost beads and the dense gel instead of on the network.
+# With seat_mode bb the plates seat on the OUTERMOST polymer bead, so a gel with a diffuse surface spends
+# its plate closure on the fringe between the outermost beads and the dense gel instead of on the network.
 # The wide random 10-bead gel (job 55745206, 2026-11-15) has 13-16 sigma of fringe (L_bb - L_rg; the
 # rot45 lattices 4 and 8) against a closure of 9 sigma at strain 0.10: the plates stopped ~4 sigma
 # outside the dense faces, the Rg thickness fell 2.5 % for a nominal 10 %, and 7600 SU went into a

@@ -219,7 +219,7 @@ The notebook default is `final_config_slab_support_periodic_…_14000002.data`, 
 - `permeate_thickness` (10 σ).
 - `feed_thickness` (None = keep).
 - `margin_perm` (None = feed + 5 σ): vacuum below the permeate piston.
-- `margin_feed` (15 σ): vacuum above the feed piston. The feed piston rises by ~strain·L₀ under compression, so raise it for sweeps beyond ε ≈ 0.10; the converter prints the limit. The rot45 gels need 30 σ: at 15 σ a 0.10 strain on these taller gels halts at ε ≈ 0.08–0.09 (see `running_simulations.md`).
+- `margin_feed` (15 σ): vacuum above the feed piston. The feed piston rises by ~strain·L₀ under compression, so raise it for sweeps beyond ε ≈ 0.10; the converter prints the limit. The rot45 gels were built with 30 σ: at 15 σ the printed limit for a 0.10 strain on these taller gels is ε ≈ 0.08–0.09. That limit is the converter's estimate; in the finished runs the feed piston moved far less ("Feed margin" under `uniaxial_compression` in `running_simulations.md`, checked 2026-12-02).
 - `piston_clearance` (1.0 σ).
 - `load_piston_frac` (0.5).
 - `sheet_source`: `support` (default) copies the input sheet's pattern, 23,316 beads; `hex` rebuilds at `sheet_spacing` (0.2 σ).

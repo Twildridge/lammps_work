@@ -9,7 +9,7 @@ lammps_work/                    ← This git repository
 │
 ├── simulations/                ← One folder per simulation type
 │   ├── slab_with_support/      ← Gel equilibration and compression (main workhorse)
-│   ├── uniaxial_compression/  ← STANDARD compression workflow (two-piston, 2026-09-16; standard since 2026-09-22): NPT-pistons on both reservoirs + load piston; cumulative strain sweep
+│   ├── uniaxial_compression/  ← STANDARD compression workflow (two-piston, 2026-09-16; standard since 2026-09-22): NPT-pistons on both reservoirs + load piston; strain sweep, each level with an optional unload
 │   ├── chain_length_testing/       ← beads-per-strand sweep of the periodic random slab (2026-11-03): slab_with_support.lmp (symlink) with the Rg-plateau halt, one job per N (submit_chain_length_sweep.sh)
 │   ├── uniaxial_permeation/   ← STANDARD permeation workflow (two-piston): feed/permeate NPT-pistons, one constant-dP drive, then a velocity-controlled stage and a frozen-network stage (no sweep)
 │   │                              (the one-piston uniaxial_compression_one_pist/ and uniaxial_permeation_one_pist/ moved to archive/simulations/ on 2026-09-22)

@@ -27,5 +27,9 @@ export COMPRESSIONS="0.10"
 export HOLD_AUTO=0
 export DISP_FINE_NFREQ=5000           # fine displacement profiles every 25 tau (hold and unload), 1-sigma bins
 export UNLOAD=1 UNLOAD_STEPS=25000000 # plates back to the seated gap, then free re-swelling (files _u0.10)
+# Seating (2026-12-02): the deck default is now SEAT_MODE=rg with SEAT_GAP_RG=1.12 (before: bb). With rg the unload
+# retracts each plate UNLOAD_MARGIN beyond its seat so the re-swelling gel's fringe is clear of the plates.
+# SEAT_MODE=bb UNLOAD_MARGIN=0 repeats job 55517273.
+export UNLOAD_MARGIN="${UNLOAD_MARGIN:-8}"
 
 bash "$LAMMPS_WORK_DIR/scripts/run_lammps.sh" "$FOLDER" "$DATANAME" "$INTERACTION" "$NSTEPS"

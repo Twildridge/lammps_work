@@ -154,4 +154,4 @@ was 5 × 1 k) because the 5 k-step ramp rang the undamped sheets for ~2 M steps 
 ripple of the sheets is unaffected by the ramp.  Compression: both wet pistons
 at P_target (drained consolidation at constant bath pressure) and a third, solvent-transparent load piston inside the
 feed reservoir loads the network through the usual strain sweep; solvent expelled by the compression raises the
-feed piston (and lowers the permeate piston), so the converter's `margin_feed` must cover the deepest strain.
+feed piston (and lowers the permeate piston), so the converter's `margin_feed` must cover the deepest strain. (Measured on 2026-12-02 from finished runs, the wet pistons move far less than that under the symmetric drive; see "Feed margin" under `uniaxial_compression` in `running_simulations.md`.)

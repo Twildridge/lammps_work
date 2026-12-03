@@ -39,6 +39,12 @@ export COMPRESSIONS="0.10"
 export HOLD_AUTO=0
 export DISP_FINE_NFREQ=5000
 export UNLOAD=1 UNLOAD_STEPS="${UNLOAD_STEPS:-14000000}"   # 70 k tau = 4.1 tau_1 = L^2/(pi^2 D_c) at D_c 0.12, L 142
+# Seating (2026-12-02): the deck default is now SEAT_MODE=rg with SEAT_GAP_RG=1.12 (plates 1.12 sigma outside the Rg
+# faces; before: bb, the outermost bead). An rg-seated plate sits inside the free gel's fringe, so the unload retracts
+# each plate UNLOAD_MARGIN beyond its seat to let the gel re-swell freely: 8 sigma clears every gel so far (half the
+# fringe L_bb - L_rg: rot45 5-bead 2, 15-bead 4, wide random 10-bead 8). SEAT_MODE=bb UNLOAD_MARGIN=0 repeats a run
+# made before that date (rot45 jobs 55663497 / 55663502).
+export UNLOAD_MARGIN="${UNLOAD_MARGIN:-8}"
 echo ">>> DATANAME=$DATANAME"
 
 bash "$LAMMPS_WORK_DIR/scripts/run_lammps.sh" "$FOLDER" "$DATANAME" "$INTERACTION" "$NSTEPS"

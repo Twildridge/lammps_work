@@ -27,13 +27,15 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # RUN_ID random_16M_comp_1; before: the 5-bead lattice slab
 # final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002_two_pist with
 # COMPRESSIONS "0.10 0.15 0.20 0.3 0.4 0.5 0.7", bb seating, no unload). That gel has 13-16 sigma of
-# surface fringe, so it needs SEAT_MODE=rg (bb stops at the FRINGE_MAX guard) and, with the unload,
-# UNLOAD_MARGIN 8 (about half the fringe) so the plates clear the re-swelling gel. A lattice gel:
-# SEAT_MODE=bb UNLOAD_MARGIN=0.
+# surface fringe, so it needs SEAT_MODE=rg (the deck default since 2026-12-02; bb stops at the
+# FRINGE_MAX guard) and, with the unload, UNLOAD_MARGIN 8 (about half the fringe) so the plates clear
+# the re-swelling gel. The plates stop SEAT_GAP_RG = 1.12 sigma outside the Rg faces (deck default
+# since 2026-12-02, the seating of job 55793779: pre-strain 0.049 on this gel). The outermost-bead
+# seating of the older lattice runs: SEAT_MODE=bb UNLOAD_MARGIN=0.
 #
-# Lengths on the default gel (L0_bb about 80, 769 k atoms, 6 nodes, about 1.3 M steps/h): holds
-# 3.6 / 3.2 / 2.8 / 2.2 / 1.6 M steps, five unloads of 4 M (4.3 tau_1 = L^2/(pi^2 D_c) at the unload
-# D_c 0.123 of job 55793779), setup 2.4 M: about 37 M steps, 27 to 36 h. The deck has no wall_timeout:
+# Lengths on the default gel (L0_bb about 79, 769 k atoms, 6 nodes, about 1.3 M steps/h): holds
+# 3.4 / 3.0 / 2.7 / 2.1 / 1.5 M steps, five unloads of 4 M (4.3 tau_1 = L^2/(pi^2 D_c) at the unload
+# D_c 0.123 of job 55793779), setup 2.4 M: about 36 M steps, 27 to 36 h. The deck has no wall_timeout:
 # a run that outgrows the limit loses the end of its last unload (post-processed as PARTIAL).
 # The log's "headroom ... of expelled solvent" line is not a limit here: the wet pistons moved less
 # than 0.1 sigma through the hold and the unload of job 55793779 (the plates vacate the volume the
@@ -48,7 +50,7 @@ NSTEPS="${NSTEPS_OVERRIDE:-9000000}"          # fallback hold with HOLD_AUTO=0, 
 export PRESS_TARGET=1.5
 export COMPRESSIONS="${COMPRESSIONS:-0.10 0.15 0.20 0.30 0.40}"   # the strings are the file tags: _c0.10 ... _c0.40
 export HOLD_AUTO="${HOLD_AUTO:-1}"
-export SEAT_MODE="${SEAT_MODE:-rg}"            # plates seated SEAT_GAP_RG (deck default 2.5 sigma) outside the Rg faces
+export SEAT_MODE="${SEAT_MODE:-rg}"            # plates seated SEAT_GAP_RG (deck default 1.12 sigma) outside the Rg faces
 export UNLOAD="${UNLOAD:-1}" UNLOAD_STEPS="${UNLOAD_STEPS:-4000000}" UNLOAD_MARGIN="${UNLOAD_MARGIN:-8}"
 # Fine displacement profiles (every 25 tau) on every hold and unload, and the drive-stage profiles:
 # what the unload D_c fit reads. 0 = off.

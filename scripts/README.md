@@ -33,7 +33,7 @@ Rule (same as `lammps_data_files_local/`): a notebook or script lives here while
 
 | Notebook | Role |
 |---|---|
-| `uniaxial_compression_single.ipynb`, `uniaxial_compression_sweep.ipynb` | Two-piston compression: one level / whole sweep (M, G, D_c, κ; the trusted D_c is the unload's, `uniaxial_compression_single.batch`). |
+| `uniaxial_compression_single.ipynb`, `uniaxial_compression_sweep.ipynb` | Two-piston compression: one level / whole sweep (M, G, D_c, κ; the trusted D_c is the unload's: `uniaxial_compression_single.batch`, and every level of `uniaxial_compression_sweep.batch`). |
 | `uniaxial_permeation_single.ipynb` | Two-piston permeation: D_c and M from the polymer displacement, κ from the velocity-controlled and frozen stages, and their reconciliation (κ = D_c/M). |
 | `simple_shear_single.ipynb`, `simple_shear_sweep.ipynb` | Shear G for the isolated-gel `simple_shear_iso` (`DECK`; the archived `simple_shear_plates` and periodic two-piston runs still load). D_c and κ come from each level's **unload** (deck Phase 2c, 2026-10-28), not from the hold. |
 | `isotropic_compression_single.ipynb`, `isotropic_compression_sweep.ipynb` | Bulk modulus K from the `isotropic_compression` hold and D_m = (K/M) D_c, κ = D_m/K from its free re-swelling unload (2026-10-28). |

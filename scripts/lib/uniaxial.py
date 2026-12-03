@@ -135,7 +135,7 @@ class Config:
     DATANAME: str
     INTERACTION: str                      # "epsSS_epsSP"
     RUN_ID: str                           # local folder under flow_data_local/{raw_data,plots}/uniaxial_compression
-    COMP_LEVELS: list = field(default_factory=list)   # applied-strain targets, as STRINGS ("0.10"), = STRAIN_TARGETS
+    COMP_LEVELS: list = field(default_factory=list)   # applied-strain targets, as STRINGS ("0.10"), = COMPRESSIONS
                                           # in the .batch (compression); leave empty for mode='permeation'
     NSTEPS: object = None                 # the <steps> tag in the file names.  None (default) -> resolved PER LEVEL
                                           # from the files present (since 2026-09-03 the .lmp tags every level with its
