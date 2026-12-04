@@ -6,9 +6,11 @@
  "dataname": "final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40",
  "deck": "uniaxial_compression",
  "deck_file": "uniaxial_compression.lmp",
- "dt": null,
- "ended": null,
- "final_data": [],
+ "dt": 0.005,
+ "ended": "2026-12-04 08:15:53",
+ "final_data": [
+  "final_unicomp_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_1500000.data"
+ ],
  "input_data": "final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40.data",
  "interaction": "1.0_1.0",
  "job_id": "56202243",
@@ -17,8 +19,8 @@
  "run_dir": "/home/dpollard/Documents/lammps_runs/uniaxial_compression/uniaxial_compression_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_20261203_051731",
  "run_name": "uniaxial_compression_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_20261203_051731",
  "started": "2026-12-03 05:17:31",
- "status": "running",
- "steps_done": null,
+ "status": "complete",
+ "steps_done": 37400000,
  "vars": "-var dataname final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40 -var interaction 1.0_1.0 -var epsSS 1.0 -var epsSP 1.0 -var nsteps 9000000 -var oldsteps 0 -var totsteps 9000000 -var wall_timeout 170398 -var press_target 1.5 -var hold_auto 1 -var seat_mode rg -var disp_fine_nfreq 5000 -var unload 1 -var unload_steps 4000000 -var unload_margin 8 -var strains 0.1 -var strains_list 0.1 -var compressions 0.10 0.15 0.20 0.30 0.40 -var compressions_list 0.10 0.15 0.20 0.30 0.40 -var nsteps_eq 200000 -var nsteps_prod 100000",
- "wall_seconds": null
+ "wall_seconds": 97093
 }
