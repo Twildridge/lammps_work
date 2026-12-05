@@ -18,6 +18,7 @@ Every piece of text of a figure has a key (ms.text_items / ms.print_text):
 
 In a TEXT dict: a string replaces the text; '' removes it; None, or leaving the key out, keeps
 what the library wrote (use that for text that carries a fitted number, so it follows the data).
+A legend entry set to '' is dropped with its handle (the legend is rebuilt without it).
 
 Global settings: ms.set_style(...) once at the top of the notebook (STYLE below); each ms.finish
 call can override them for one figure.
@@ -155,6 +156,16 @@ def _lit(s):
 # ---------------------------------------------------------------------------------------------
 # finishing
 # ---------------------------------------------------------------------------------------------
+def _handles(ax, leg):
+    """Handles to rebuild a legend from: the plotted artists themselves when the legend lists the axes' labelled
+    artists in order (so an errorbar keeps its marker and bars), else the legend's own proxy handles (the
+    attribute was renamed legendHandles -> legend_handles in matplotlib 3.7)."""
+    hs, ls = ax.get_legend_handles_labels()
+    if ls == [t.get_text() for t in leg.get_texts()]:
+        return list(hs)
+    return list(getattr(leg, 'legend_handles', None) or leg.legendHandles)
+
+
 def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legends=None, style=None, save=None, show=True):
     """Apply the cell's edits and the global settings to a drawn figure, save it and show it.
 
@@ -186,13 +197,14 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         if opt is False:
             leg.remove()
             continue
-        handles = list(leg.legend_handles)
+        handles = _handles(ax, leg)
         labels = [t.get_text() for t in leg.get_texts()]
         kw = dict(fontsize=leg.get_texts()[0].get_fontsize() if leg.get_texts() else None, framealpha=leg.get_frame().get_alpha())
         kw.update(opt)
         leg.remove()
         ax.legend(handles, labels, **kw)
 
+    src_handles = {i: _handles(ax, ax.get_legend()) for i, ax in enumerate(fig.axes) if ax.get_legend() is not None}   # before the labels are edited
     items = text_items(fig)
     known = {k for k, _, _ in items}
     unknown = [k for k in list(text) + [k for k in fonts if k not in kinds] if k not in known]
@@ -209,6 +221,25 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         art.set_fontsize(fs if fs is not None else art.get_fontsize() * S['font_scale'])
         if S['font_family']:
             art.set_fontfamily(S['font_family'])
+
+    # ---- a legend entry set to '' is dropped: the legend is rebuilt without it, in the same place ----
+    for i, ax in enumerate(fig.axes):
+        leg = ax.get_legend()
+        if leg is None or not any(text.get(f'ax{i}.legend.{j}') == '' for j in range(len(leg.get_texts()))):
+            continue
+        keep = [(h, t) for h, t in zip(src_handles[i], leg.get_texts()) if t.get_text() != '']
+        leg.remove()
+        if not keep:
+            continue
+        kw = dict(loc=leg._loc, ncol=getattr(leg, '_ncols', getattr(leg, '_ncol', 1)), fontsize=keep[0][1].get_fontsize(), framealpha=leg.get_frame().get_alpha())
+        if leg._bbox_to_anchor is not None:          # a legend placed outside the axes stays there
+            kw['bbox_to_anchor'] = leg.get_bbox_to_anchor().transformed(ax.transAxes.inverted())
+        if leg.get_title().get_text():
+            kw.update(title=leg.get_title().get_text(), title_fontsize=leg.get_title().get_fontsize())
+        new = ax.legend([h for h, _ in keep], [t.get_text() for _, t in keep], **kw)
+        if S['font_family']:
+            for t in new.get_texts():
+                t.set_fontfamily(S['font_family'])
 
     for i, ax in enumerate(fig.axes):
         fs = fonts.get('tick', S['size_tick'])
