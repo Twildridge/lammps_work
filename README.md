@@ -23,13 +23,13 @@ The jobs most recently started on any cluster. Each job records itself when it s
 <!-- RECENT_RUNS:BEGIN (written by scripts/lib/run_record.py; edits here are overwritten) -->
 | Started | Cluster | Job | Deck | Lattice | Initial data file | Final data file(s) | Simulated | Wall time | Status | Laptop RUN_ID |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-03 05:17 | expanse | 56202243 | uniaxial_compression | random, 10 beads/strand | `final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40.data` | `final_unicomp_{dataname}_1.0_1.0_1500000.data` | 37.40 M steps = 187,000 τ | 26 h 58 min | complete |  |
 | 2026-12-01 02:47 | expanse | 56170964 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` | `final_isocomp_{dataname}_1.0_1.0_3000000.data` | 15.90 M steps = 79,500 τ | 11 h 06 min | complete | `random_10b_cube10_iso_sweep_1` |
 | 2026-11-24 20:11 | expanse | 56040601 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` | `final_isocomp_{dataname}_1.0_1.0_3900000.data` | 10.53 M steps = 52,650 τ | 7 h 16 min | complete | `random_10b_cube10_iso_1` |
 | 2026-11-23 18:55 | expanse | 56000507 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` |  | 2.19 M steps = 10,965 τ | 1 h 21 min | failed |  |
 | 2026-11-23 10:08 | expanse | 55987856 | uniaxial_permeation | random, 10 beads/strand | `final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40.data` | `final_uniperm_{dataname}_1.0_1.0_4500000.data` | 13.55 M steps = 67,775 τ | 8 h 51 min | complete: drive and velocity-controlled stage good; frozen stage usable to step 12.75 M only (the feed piston ran into the frozen gel from 12.78 M, P_feed 1e14; ended by the box guard at 13.555 M of 14.8 M). Do not start from final_uniperm_…_4500000.data (written after the overlap); the strained restart of step 6.71 M is before it | `random_10b_wide_perm_1` |
-| 2026-11-23 10:03 | expanse | 55987615 | slab_with_support | random, 10 beads/strand | `slab_support_10beads_cube10_rho044_nowalls_random_br2_s11.data` | `final_config_{dataname}_1.0_1.0_16000000.data` | 13.02 M steps = 65,100 τ | 6 h 21 min | complete |  |
 
-The 5 most recent of 29 recorded jobs; all of them: [`runs/README.md`](runs/README.md). `{dataname}` in a final file name is the initial data file's name without `.data`. A reason after the status is the last `ERROR` line of the log, or a note in `runs/annotations.json`.
+The 5 most recent of 30 recorded jobs; all of them: [`runs/README.md`](runs/README.md). `{dataname}` in a final file name is the initial data file's name without `.data`. A reason after the status is the last `ERROR` line of the log, or a note in `runs/annotations.json`.
 <!-- RECENT_RUNS:END -->
 
 ## Start here

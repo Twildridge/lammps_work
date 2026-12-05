@@ -4,6 +4,7 @@ Every job that `scripts/run_lammps.sh` or `scripts/continue_sim.sh` started sinc
 
 | Started | Cluster | Job | Deck | Lattice | Initial data file | Final data file(s) | Simulated | Wall time | Status | Laptop RUN_ID |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-03 05:17 | expanse | 56202243 | uniaxial_compression | random, 10 beads/strand | `final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40.data` | `final_unicomp_{dataname}_1.0_1.0_1500000.data` | 37.40 M steps = 187,000 τ | 26 h 58 min | complete |  |
 | 2026-12-01 02:47 | expanse | 56170964 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` | `final_isocomp_{dataname}_1.0_1.0_3000000.data` | 15.90 M steps = 79,500 τ | 11 h 06 min | complete | `random_10b_cube10_iso_sweep_1` |
 | 2026-11-24 20:11 | expanse | 56040601 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` | `final_isocomp_{dataname}_1.0_1.0_3900000.data` | 10.53 M steps = 52,650 τ | 7 h 16 min | complete | `random_10b_cube10_iso_1` |
 | 2026-11-23 18:55 | expanse | 56000507 | isotropic_compression | random, 10 beads/strand | `final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data` |  | 2.19 M steps = 10,965 τ | 1 h 21 min | failed |  |
