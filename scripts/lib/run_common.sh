@@ -18,6 +18,7 @@ KNOBS=(
     drive_split hold_auto seat_mode seat_gap_rg disp_fine_nfreq disp_fine_bin   # compression decks
     unload unload_steps unload_margin                                       # compression / shear unload
     save_strained                                                           # strained-state restart at the end of each hold (default 1; 0 = off)
+    snap_data                                                               # isotropic_compression: snapshot data files, 1 = reference + first level (default), 2 = every level, 0 = off
     l0_avg_steps                                                            # window of the L0 / L_ss means (compression, isotropic_compression, permeation)
     fringe_max rg_strain_min prestrain_max                                  # credit guards of uniaxial_compression (0 = off)
     ref_avg_steps nsteps_shear_base disp_fine_span stress_freq halt_every   # shear
@@ -97,6 +98,9 @@ data_files/
   final_config_<stem>_snap<N>.data           snapshots during an equilibration (resume points)
   strained_<deck>_<stem>_<stage>.restart     the strained state at the end of a level's hold, before any
                                              unload: the start of a repeated unload / D_c measurement
+  snapshot_<deck>_ref_<stem>.data            isotropic compression: the seated gel just before the first drive, and
+  snapshot_<deck>_<stem>_c<strain>.data      the compressed gel at the end of a level's hold (for pictures; also
+                                             copied to lammps_data/<folder>/ when the job ends)
   <deck>: config = equilibration (slab_with_support, chain_length_testing), unicomp = uniaxial
   compression, uniperm = uniaxial permeation, shear, isocomp = isotropic (six-plate) compression;
   the pure-phase runs write purepol_<stem>.data / puresolv_<stem>.data.
@@ -142,6 +146,20 @@ write_run_info() {
         echo "lammps:       $LMP_BIN"
         echo "lammps vars:  ${LAMMPS_VARS[*]}"
     } > "$1/run_info.txt"
+}
+
+# publish_snapshots <work_dir> <folder>: copy the run's snapshot_*.data files (isotropic_compression, SNAP_DATA)
+# into lammps_data/<folder>/, next to input_data/, so they outlive the run folder. A later run of the same
+# gel and level replaces the copy; the run folder keeps its own.
+publish_snapshots() {
+    local dest f n=0
+    dest="$(dirname "$INPUT_DATA_DIR")/$2"
+    for f in "$1"/data_files/snapshot_*.data; do
+        [ -s "$f" ] || continue
+        mkdir -p "$dest" && cp -p "$f" "$dest/" && n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] && echo ">>> $n snapshot data file(s) copied to $dest"
+    return 0
 }
 
 # ---- launching ---------------------------------------------------------------------------------

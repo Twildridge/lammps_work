@@ -13,7 +13,7 @@
 # bath cropped, six load plates PARKED outside the gel faces, two wet pistons).
 # Variables from run_lammps.sh: dataname, interaction, epsSS, epsSP, nsteps,
 #   compressions (+ compressions_list), press_target, piston_mass, c_pist_frac,
-#   npt_piston_steps, settle_halt, drive_split      (optional -var: hold_auto, disp_fine_nfreq)
+#   npt_piston_steps, settle_halt, drive_split      (optional -var: hold_auto, disp_fine_nfreq, snap_data)
 #   (no cont / continue_sim.sh support: every run is a fresh start)
 #
 # Atom types: 1=crosslink, 2=chain bead, 3=solvent,
@@ -193,6 +193,17 @@ variable disp_fine_nf      equal v_disp_fine_nevery*v_disp_fine_nrepeat
 # without redoing the drive and the hold.  read_restart restores atoms, velocities, bonds, box and
 # groups; the fixes and computes of this deck have to be declared again.
 variable save_strained index 1
+
+# ---- SNAPSHOT DATA FILES of the gel before and after the compression (2026-12-04; -var snap_data / SNAP_DATA) ----
+# Text data files (write_data: every atom, velocities, bonds, box) for pictures of the cube in its plates:
+#   data_files/snapshot_isocomp_ref_<stem>_<hold_tag>.data          the seated eps_vol = 0 reference, at the end of
+#                                                                    Phase 1.5, just before the first level's drive
+#   data_files/snapshot_isocomp_<stem>_<hold_tag>_c<strain>.data    the equilibrated compressed state at the END of a
+#                                                                    level's hold, plates closed, before any unload
+# snap_data = 1 (default): the reference + the FIRST level;  2: the reference + every level;  0: none.
+# About 170 MB each on the 1.29 M-atom random cube.  run_lammps.sh copies them into lammps_data/<folder>/ when the
+# job ends and the notebooks' sync cells pull them (lib/isotropic.py sync_files).
+variable snap_data index 1
 
 # ----- Phase 1.25: seating -----
 variable contact_gap_bb equal 1.12        # seat_mode bb: plates stop this far (= WCA cutoff) short of the outermost bead of the face
@@ -1058,6 +1069,11 @@ unfix ref_piston_force_avg
 run 0
 print '>>> Reference recording done.  step=$(step)  strain_vol: plate $(v_strain_vol_plate:%.4f)  BB $(v_strain_vol_bb:%.4f)  Rg $(v_strain_vol_rg:%.4f)   P_feed_meas=$(v_P_feed_meas:%.4f) P_perm_meas=$(v_P_perm_meas:%.4f)  plate preload $(v_P_plates:%.4f)'
 
+# ----- snapshot data file: the gel BEFORE the compression, plates seated (see snap_data) -----
+if "${snap_data} > 0" then &
+    "write_data data_files/snapshot_isocomp_ref_${dataname}_${interaction}_${hold_tag}.data" &
+    "print '>>> snapshot data file (eps_vol = 0 reference, before the first drive) written at step $(step): data_files/snapshot_isocomp_ref_${dataname}_${interaction}_${hold_tag}.data'"
+
 
 # ==========================================================================
 #            ONE-TIME SETUP FOR THE STRAIN SWEEP (post-reference)
@@ -1065,6 +1081,7 @@ print '>>> Reference recording done.  step=$(step)  strain_vol: plate $(v_strain
 variable strain_vol_pct equal v_strain_vol_plate*100.0
 variable e_lin_prev equal 0.0
 variable movie_open equal 1
+variable level_no   equal 0               # levels whose hold is done (snap_data = 1 writes the first one's data file)
 # cumulative polymer displacement since the eps_vol = 0 reference (2026-10-05): NEVER reset.  Binned
 # by current coordinate in the core columns in each hold (and each re-swelling, Phase 2c) ->
 # disp_*_polymer_cum files: the steady profile u_a(a), whose slope s gives the network's own linear
@@ -1356,6 +1373,12 @@ variable rg_resp_bad delete
 if "${save_strained} == 1" then &
     "write_restart data_files/strained_isocomp_${dataname}_${interaction}_${hold_tag}_c${compressions}.restart" &
     "print '>>> [eps_vol=${compressions}] strained-state restart written at step $(step): data_files/strained_isocomp_${dataname}_${interaction}_${hold_tag}_c${compressions}.restart'"
+
+# ----- snapshot data file: the gel AFTER the compression, same instant as the restart (see snap_data) -----
+variable level_no equal $(v_level_no+1)
+if "${snap_data} == 2 || (${snap_data} == 1 && ${level_no} == 1)" then &
+    "write_data data_files/snapshot_isocomp_${dataname}_${interaction}_${hold_tag}_c${compressions}.data" &
+    "print '>>> [eps_vol=${compressions}] snapshot data file (end of the hold, plates closed) written at step $(step): data_files/snapshot_isocomp_${dataname}_${interaction}_${hold_tag}_c${compressions}.data'"
 
 variable e_lin_prev delete
 variable e_lin_prev equal $(v_e_lin)

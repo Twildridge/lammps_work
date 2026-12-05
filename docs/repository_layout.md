@@ -108,8 +108,9 @@ lammps_work/                    ← This git repository
 ~/Documents/
 ├── lammps_work/        ← This repo (git-tracked)
 ├── lammps_data/
-│   └── input_data/     ← .data files (large; NOT in git — copy manually)
-│       └── calibration_sweep/  ← calibration_sweep.sh prep files + run symlinks (~370 entries, kept out of the top level)
+│   ├── input_data/     ← .data files (large; NOT in git — copy manually)
+│   │   └── calibration_sweep/  ← calibration_sweep.sh prep files + run symlinks (~370 entries, kept out of the top level)
+│   └── isotropic_compression/  ← copies of the runs' snapshot data files (gel before / after the compression; written by run_lammps.sh, 2026-12-04)
 └── lammps_runs/        ← Timestamped output from each job (NOT in git)
     └── <folder>/                                   ← one folder per simulation type (same names as simulations/)
         └── <folder>_<dataname>_<interaction>_<YYYYMMDD_HHMMSS>/     ← one run; see "Inside a run folder" below
@@ -205,7 +206,8 @@ same guide into every run folder as `README.txt`.
 │   ├── <dataname>.data                          ← the INPUT configuration (symlink into lammps_data/input_data/)
 │   ├── final_<deck>_<stem>.data / .restart      ← the state at the END of the run
 │   ├── final_config_<stem>_snap<N>.data         ← snapshots during an equilibration (resume points of continue_sim.sh)
-│   └── strained_<deck>_<stem>_<stage>.restart   ← the strained state at the end of a level's hold, before any unload
+│   ├── strained_<deck>_<stem>_<stage>.restart   ← the strained state at the end of a level's hold, before any unload
+│   └── snapshot_isocomp_[ref_]<stem>[_c<strain>].data ← isotropic compression: the gel before / after the compression, for pictures (below)
 ├── output_files/     ← EVERY measured series and profile (.dat text tables; .dump for per-pair data)
 │   ├── stress_data/         ← stress profiles and series, strain logs, reservoir pressures
 │   ├── volume_data/         ← gel and box dimensions and volumes, polymer centre of mass
@@ -241,6 +243,17 @@ hold. It is a binary LAMMPS restart, about 150 MB for the 770 k-atom wide gel, o
 batch turns it off. `read_restart` brings back atoms, velocities, bonds, box and groups, but not fixes or computes, and
 no deck has a start-from-restart path yet: a repeat unload needs a deck that reads the restart and declares the unload
 stage's fixes. `lmp -restart2data <file>.restart <file>.data` converts one to a text data file.
+
+**The snapshot data files (2026-12-04).** `isotropic_compression` also writes two text data files of the whole system,
+for pictures of the cube in its plates: `data_files/snapshot_isocomp_ref_<stem>.data`, the seated ε_vol = 0 gel at the
+end of the reference window, just before the first drive, and `data_files/snapshot_isocomp_<stem>_c<strain>.data`, the
+equilibrated compressed gel at the end of the hold of the run's first level, plates closed (the instant of that level's
+strained restart). `SNAP_DATA=2` in the batch writes one for every level, `SNAP_DATA=0` none; each is about 170 MB on
+the 1.29 M-atom random cube. When the job ends, whatever its status, `run_lammps.sh` copies them to
+`~/Documents/lammps_data/isotropic_compression/` (next to `input_data/`; a later run of the same gel and level replaces
+the copy). The sync cells of the two `isotropic_compression` notebooks pull them into
+`flow_data_local/raw_data/isotropic_compression/<RUN_ID>/` with the `.dat` files (`SYNC_SNAPSHOTS=False` in the Config
+skips them).
 
 **Runs started before 2026-11-17** have their `final_*` and snapshot files at the top level of the run folder, and no
 `README.txt`, `run_info.txt` or `strained_*` restart. `continue_sim.sh`, the pipeline batches and the plotters look in

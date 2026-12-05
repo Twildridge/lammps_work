@@ -154,6 +154,9 @@ class Config(uni.Config):
                                           # G = (3/4)(M - K) and the confined D_c = (M/K) D_m.  None -> both skipped
     G_REF: object = None                  # shear modulus to compare that G with (shear or uniaxial notebook); optional
     SYNC_TRAJ: bool = True                # pull traj_ref / traj_stress too (large): add_volume_fractions tessellates them
+    SYNC_SNAPSHOTS: bool = True           # pull the run's snapshot data files too (decks since 2026-12-04, SNAP_DATA): the seated
+                                          # gel before the first drive and the compressed gel at the end of a level's hold,
+                                          # ~170 MB each on the 1.29 M-atom cube, into DATA_DIR with the rest (snapshot_files)
     # ---- unload / free re-swelling (deck Phase 2c, 2026-10-28): the diffusivity D_m = (K/M) D_c ----
     DM_UNLOAD: bool = True                # read the level's _u<lvl> files when they exist and fit the re-swelling (fit_Dm_unload)
     DM_N_MODES: int = 3                   # odd cos modes k = 1, 3, 5 of the displacement-profile fit along each axis
@@ -853,10 +856,22 @@ def _profile_names(cfg, ref):
     return out
 
 
+def snapshot_files(cfg, levels=None):
+    """The run's snapshot data files (deck knob snap_data, 2026-12-04) as local paths in DATA_DIR:
+    snapshot_isocomp_ref_<stem>.data, the seated eps_vol = 0 gel just before the first drive, then
+    snapshot_isocomp_<stem>_c<level>.data, the compressed gel at the end of that level's hold, for each of
+    `levels`.  The deck writes the reference and the run's FIRST level by default (SNAP_DATA=2: every level),
+    so the names of the other levels simply never exist."""
+    levels = cfg.COMP_LEVELS if levels is None else [str(l) for l in levels]
+    return [cfg.path('snapshot_isocomp_ref', ext='data')] + [cfg.path('snapshot_isocomp', l, ext='data') for l in levels]
+
+
 def sync_files(cfg, levels=None):
     """(data_files, traj_files, required) the notebooks read for `levels`."""
     levels = cfg.COMP_LEVELS if levels is None else [str(l) for l in levels]
     data = [cfg.path(n) for n in tuple(_REF) + tuple(_profile_names(cfg, True))]
+    if cfg.SYNC_SNAPSHOTS:
+        data += snapshot_files(cfg, levels)
     data.append(cfg.DATA_DIR / f'stress_aniso_{cfg.DATANAME}_{cfg.INTERACTION}_*.dat')   # whole-run file, tagged with NSTEPS
     req = [cfg.path(n) for n in ('plate_position_ref', 'strain_vol_ref', cfg.pname('sigma', cfg.AXES[0], True, 'zz', 'polymer'))]
     traj = [cfg.traj('traj_ref')] if cfg.SYNC_TRAJ else []
@@ -887,7 +902,14 @@ def sync_from_expanse(cfg, levels=None, force=False):
                                                'strain_zz', 'strain_piston', 'piston_force', 'gel_dimensions_rg')
                  for l in cfg.COMP_LEVELS}
     optional |= {cfg.path(n, l, phase='u').name for n in tuple(_PROD) + tuple(_profile_names(cfg, False)) for l in cfg.COMP_LEVELS}
+    # the snapshot data files come down with every pull but never cause a login by themselves (runs before 2026-12-04
+    # have none); force=True fetches them for a run whose other files are already local
+    optional |= {f.name for f in snapshot_files(cfg)}
     uni.sync_pull(cfg, data, traj, req, optional, force, refresh=lambda: sync_files(cfg, levels))
+    snaps = [f for f in snapshot_files(cfg, levels) if cfg.SYNC_SNAPSHOTS and uni._present(f)]
+    if snaps:
+        print('Snapshot data files (gel before / after the compression) in ' + str(cfg.DATA_DIR) + ':\n  '
+              + '\n  '.join(sorted(g.name for f in snaps for g in f.parent.glob(f.name))))
 
 
 # ===========================================================================

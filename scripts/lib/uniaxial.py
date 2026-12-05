@@ -3114,12 +3114,13 @@ def sync_pull(cfg, data_files, traj_files, required, optional, force=False, refr
     script = r"""
 set -u
 shopt -s extglob
-RUNS=(__RUNS__); TRAJ="__TRAJ__"; STAGE="__STAGE__"; SRC_RUNS=()
+RUNS=(__RUNS__); TRAJ="__TRAJ__"; STAGE="__STAGE__"; SNAP="__SNAP__"; SRC_RUNS=()
 rm -rf "$STAGE"; mkdir -p "$STAGE/data" "$STAGE/traj"
 # newest-first lists of every candidate file; each requested name may be a glob
 # pattern (the <steps> tag is '*' until the level's files exist locally), and the
-# NEWEST match wins.
-mapfile -t ALL_D < <(find "${RUNS[@]}" -name '*.dat' -not -path '*/uniaxial_stage/*' -not -path '*/triaxial_stage/*' -size +0 -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)
+# NEWEST match wins.  snapshot_*.data: the snapshot data files of isotropic_compression (2026-12-04), in the run's
+# data_files/ and, once the job has ended, in lammps_data/<deck>/ ($SNAP) too.
+mapfile -t ALL_D < <(find "${RUNS[@]}" "$SNAP" \( -name '*.dat' -o -name 'snapshot_*.data' \) -not -path '*/uniaxial_stage/*' -not -path '*/triaxial_stage/*' -size +0 -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)
 for B in __DATA_BN__; do
   for p in "${ALL_D[@]}"; do b=${p##*/}; if [[ "$b" == $B ]]; then cp -p "$p" "$STAGE/data/" 2>/dev/null || true
     for r in "${RUNS[@]}"; do case "$p" in "$r"/*) q=${p#"$r"/}; SRC_RUNS+=("${q%%/*}") ;; esac; done; break; fi; done
@@ -3151,6 +3152,7 @@ echo "  runs: $(printf '%s\n' "${SRC_RUNS[@]-}" | sort -u | tr '\n' ' ')"
         roots, traj_root = cluster_paths(cfg, name)
         sc = (script.replace('__RUNS__', ' '.join(f'"{r}"' for r in roots)).replace('__TRAJ__', traj_root)
               .replace('__STAGE__', roots[0] + '/uniaxial_stage').replace('__DATA_BN__', bn(data_files))
+              .replace('__SNAP__', roots[0].replace('/lammps_runs/', '/lammps_data/'))
               .replace('__TRAJ_BN__', bn(traj_files)))
         try:
             ssh, transport = cluster_login(name, *((cfg.EXPANSE_HOST, cfg.EXPANSE_USER) if name == 'expanse' else ()))

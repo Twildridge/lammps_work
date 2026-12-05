@@ -22,7 +22,7 @@
 # symlinked, trajectories on scratch; mpirun under the guards of lib/run_common.sh; then the
 # continuation (CHAIN=1) and postprocess.sh. Exit status: 0 when LAMMPS and the plots completed.
 # The run dir: README.txt (its layout) and run_info.txt (what was run), data_files/ (every .data
-# and .restart: the input symlink, the decks' final_* and strained_* files), output_files/ (.dat),
+# and .restart: the input symlink, the decks' final_*, strained_* and snapshot_* files), output_files/ (.dat),
 # output_plots/ (.png), traj_files/ (scratch). See make_run_dirs in lib/run_common.sh.
 #
 # The { } group makes bash parse the whole file before running it: this script lives on NFS and
@@ -87,6 +87,7 @@ cd "$WORK_DIR" || exit 1
 
 launch_lammps "$WORK_DIR/$(basename "$DECK_SRC")" "${LAMMPS_VARS[@]}"
 run_record_end "$WORK_DIR" "$LAMMPS_STATUS"
+publish_snapshots "$WORK_DIR" "$FOLDER"     # snapshot_*.data -> lammps_data/<folder>/, whatever the status
 case "$LAMMPS_STATUS" in
     failed)  exit "$LAMMPS_RC" ;;
     partial) export_knobs

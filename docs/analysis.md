@@ -289,7 +289,7 @@ The remaining state figures are `fig_perm_pistons`, `fig_total_stress` (normalis
 
 #### `isotropic_compression_single.ipynb` and `isotropic_compression_sweep.ipynb`
 
-These are the bulk-modulus counterparts of the uniaxial compression notebooks. `lib/isotropic.py` takes its readers, statistics, Terzaghi split and profile figures from `lib/uniaxial.py`. `iso.Config` points at `flow_data_local/raw_data/isotropic_compression/<RUN_ID>` and Expanse `lammps_runs/isotropic_compression`. Profiles are read in a core column through the gel along z, x and y (bath | gel | bath).
+These are the bulk-modulus counterparts of the uniaxial compression notebooks. `lib/isotropic.py` takes its readers, statistics, Terzaghi split and profile figures from `lib/uniaxial.py`. `iso.Config` points at `flow_data_local/raw_data/isotropic_compression/<RUN_ID>` and Expanse `lammps_runs/isotropic_compression`. Profiles are read in a core column through the gel along z, x and y (bath | gel | bath). The sync cell also pulls the run's two snapshot data files (`snapshot_isocomp_ref_<stem>.data`, the seated gel before the first drive, and `snapshot_isocomp_<stem>_c<level>.data`, the first level at the end of its hold; decks since 2026-12-04) into the same folder, for pictures; `SYNC_SNAPSHOTS=False` skips them, and `FORCE_SYNC=True` fetches them when the other files are already local.
 
 **Per level.**
 
