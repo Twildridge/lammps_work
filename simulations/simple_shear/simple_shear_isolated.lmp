@@ -50,8 +50,8 @@
 #   track_thick, core_margin_y, core_margin_z, pin_gel_every, num_dump_frames,
 #   seat_mode (rg|bb), t_seat, seat_settle_steps
 #
-# Atom types (the converter's fixed table): 1=crosslink, 2=chain bead, 3=solvent, 5=feed
-#   piston, 6=permeate piston, 8=plate x-lo (LEFT grip), 9=plate x-hi (RIGHT grip);
+# Atom types (the converter's fixed table): 1=crosslinks, 2=polymer, 3=solvent, 5=feed_pist,
+#   6=perm_pist, 8=plate_xlo (LEFT grip), 9=plate_xhi (RIGHT grip);
 #   4, 7, 10, 11 = isotropic_compression's other load plates (deleted here if present).
 #
 # GEOMETRY (z from bottom to top; boundary p p p -- the BATH is periodic in x and y,

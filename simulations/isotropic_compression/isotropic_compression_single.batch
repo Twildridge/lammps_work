@@ -22,11 +22,12 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # on an equilibrated isolated gel. Analysis: scripts/isotropic_compression_single.ipynb.
 # DATANAME comes from the environment (2026-11-11), so one batch serves every six-plate gel:
 #     DATANAME=<stem of the six_plates file in input_data/> sbatch isotropic_compression_single.batch
-# The default is the square rho-1.0 cube of 2026-10-11.
+# The default is the random 10-bead cube, as in the sweep batch (2026-12-05; before: the square rho-1.0
+# diamond-lattice cube of 2026-10-11, now archived).
 # Short trial first: HOLD_AUTO=0, a small NSTEPS, UNLOAD_STEPS=NSTEPS, NPT_PISTON_STEPS=100000.
 
 FOLDER=isotropic_compression
-DATANAME="${DATANAME:-final_config_slab_support_5beads_square_rho10_nowalls_1.0_1.0_8000000_six_plates}"
+DATANAME="${DATANAME:-final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates}"
 INTERACTION=1.0_1.0
 NSTEPS=3000000          # hold length with HOLD_AUTO=0, and the tag of the setup-phase files
 export PRESS_TARGET=1.5

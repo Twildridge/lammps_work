@@ -72,6 +72,7 @@ lammps_work/                    ← This git repository
 │   │   ├── isolate_gel.py                   ← CLI: strip bath/walls and define interior control volume (calibration_sweep, archived volmix_sweep)
 │   │   ├── adjust_solvent.py                ← CLI: set N_f of an isolated gel exactly (calibration_sweep)
 │   │   ├── split_gel.py                     ← CLI: split isolated gel into polymer-only / solvent-only (calibration_sweep, archived volmix_sweep)
+│   │   ├── relabel_types.py                 ← CLI: rewrite the one-word atom-type names in the Masses comments of existing data files (the names OVITO shows)
 │   │   │   # post-run plotters (called by postprocess.sh / continue_sim.sh / the job runners)
 │   │   ├── plot_lammps_log.py               ← Plot T, P, volume convergence from log.lammps (+ shear diagnostics)
 │   │   ├── plot_compression_strain_sweep.py ← Plot stress-strain / M across a uniaxial_compression sweep

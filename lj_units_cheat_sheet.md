@@ -70,14 +70,16 @@ bond_coeff * 30.0 1.5 1.0 1.0
 
 ### Atom types
 
-| Type | Species | Mass | Notes |
+| Type | Name in the data file | Mass | Notes |
 |------|---------|------|-------|
-| 1 | Crosslinker | 1.0 | Diamond lattice nodes |
-| 2 | Chain bead | 1.0 | Interior beads along chains |
-| 3 | Solvent | 1.0 | Represents ~20 water molecules |
-| 4 | Support | 1.0 | Frozen rigid body (bottom) |
-| 5 | Piston | 1.0 | Rigid body, z-mobile |
-| 6 | Walls | 1.0 | Frozen rigid body (lateral) |
+| 1 | `crosslinks` | 1.0 | Network junctions |
+| 2 | `polymer` | 1.0 | Interior beads along chains |
+| 3 | `solvent` | 1.0 | Represents ~20 water molecules |
+| 4 | `support` | 1.0 | Frozen rigid body (bottom) |
+| 5 | `piston` | 1.0 | Rigid body, z-mobile (one-piston generator files) |
+| 6 | (unnamed) | 1.0 | Lateral walls, frozen (archived walled files only) |
+
+The two-piston files use `feed_pist` (5), `perm_pist` (6) and `load_plate` (7); the plate files use `plate_zlo` (4), `plate_zhi` (7), `plate_xlo`, `plate_xhi`, `plate_ylo`, `plate_yhi` (8 to 11). The names are one-word comments in the `Masses` section, which OVITO shows as the type names; LAMMPS ignores them, so the decks still use the numbers. `scripts/lib/relabel_types.py` rewrites the names in existing files.
 
 ---
 

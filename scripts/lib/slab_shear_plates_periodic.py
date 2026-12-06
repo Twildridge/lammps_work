@@ -67,8 +67,10 @@ DEFAULT_CLEARANCE = 4.0    # sigma of bath solvent kept beyond the polymer span 
 DEFAULT_SOLVENT_DELETE = 0.87  # sigma; CALIBRATED 2026-09-22 on the 14000002 slab: bulk gel P in the shear hold =
                                # 1.530 - 2.2e-5 * n_deleted (0 -> 1.530, 772 @0.7 sigma -> 1.513, 1943 @1.0 sigma -> 1.487);
                                # 0.87 sigma deletes ~1350 beads -> 1.500.  Re-calibrate for a different slab or plate lattice.
-DEFAULT_INPUT  = str(DATA_DIR / 'final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002.data')
-DEFAULT_OUTPUT = str(DATA_DIR / 'isolated_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002_with_plates_film7.data')
+# default slab = the random 10-bead wide slab (2026-12-05).  The 14000002 diamond-lattice slab that the solvent-delete
+# radius above was calibrated on is in lammps_data_files_local/archive/2026-07_periodic_tall_rho04_new/
+DEFAULT_INPUT  = str(DATA_DIR / 'final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data')
+DEFAULT_OUTPUT = str(DATA_DIR / 'isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_with_plates_film7.data')
 INFO_MD = HERE.parent.parent / 'slab_data_file_info.md'   # repo root
 
 

@@ -59,8 +59,8 @@ Isolated gels in use:
 
 | Stem | Gel | Atoms |
 |---|---|---|
-| `square_rho10_nowalls` | 12-cell cube, rhoSolv 1.0 (named `rho04_…_03_nowalls` until 2026-10-11; the Expanse outputs of its 2026-10 run carry the old stem) | |
-| `tall_rho04_nowalls` | 9 × 9 × 21 tall gel | 435 k |
+| `square_rho10_nowalls` (archived 2026-12-05) | 12-cell cube, rhoSolv 1.0 (named `rho04_…_03_nowalls` until 2026-10-11; the Expanse outputs of its 2026-10 run carry the old stem) | |
+| `tall_rho04_nowalls` (archived 2026-12-05) | 9 × 9 × 21 tall gel | 435 k |
 | `tall_rho04_nowalls_rot45` | the tall gel with the diamond lattice rotated 45° about y | 448 k |
 | `tall_rho04_nowalls_random` | the rot45 block re-wired into a random f = 4 network by bond switching (no lattice directions) | |
 

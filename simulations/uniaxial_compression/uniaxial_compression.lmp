@@ -21,9 +21,9 @@
 #   disp_fine_nfreq / disp_fine_bin, unload / unload_steps / unload_margin, save_strained)
 #   (no cont / continue_sim.sh support: every run is a fresh start)
 #
-# Atom types: 1=crosslink, 2=chain bead, 3=solvent, 4=support (frozen),
-#             5=feed piston (P_target), 6=permeate piston (P_target),
-#             7=load piston (loads the network; transparent to solvent).
+# Atom types: 1=crosslinks, 2=polymer, 3=solvent, 4=support (frozen),
+#             5=feed_pist (P_target), 6=perm_pist (P_target),
+#             7=load_plate (the load piston: loads the network; transparent to solvent).
 #
 # GEOMETRY (z from bottom to top; support BELOW the gel as always):
 #       vacuum margin (permeate side)

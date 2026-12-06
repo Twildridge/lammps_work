@@ -6,7 +6,7 @@ Standalone CLI wrapper around the split_gel function from split_gel_slab.ipynb.
 Reads an equilibrated LAMMPS data file (atom_style molecular, 5 atom types)
 and writes two new data files:
 
-  <stem>_polymer_only.data  — types 1 (crosslink) and 2 (chain bead) only
+  <stem>_polymer_only.data  — types 1 (crosslinks) and 2 (polymer) only
                                positions unchanged; bonds preserved
   <stem>_solvent_only.data  — types 3 (solvent), 4 (support), 5 (piston) only
                                positions unchanged; no bonds
@@ -33,11 +33,11 @@ Usage
 
 Atom types in the original file
 --------------------------------
-  1  Crosslink  (polymer)
-  2  Chain bead (polymer)
-  3  Solvent
-  4  Bottom support (frozen)
-  5  Top piston  (mobile)
+  1  crosslinks
+  2  polymer     (chain beads)
+  3  solvent
+  4  support     (bottom, frozen)
+  5  piston      (top, mobile)
 """
 
 import sys
@@ -333,7 +333,9 @@ def split_gel(input_path, output_stem=None, polymer_stem=None, solvent_stem=None
         'atom2': poly_id_map[b['atom2']],
     } for new_bid, b in enumerate(poly_bonds_raw, start=1)]
 
-    poly_type_info = [(t, *orig_masses.get(t, (1.0, ''))) for t in sorted(POLYMER_TYPES)]
+    # one-word names: OVITO reads a single-word Masses comment as the type name
+    POLY_LABELS = {1: 'crosslinks', 2: 'polymer'}
+    poly_type_info = [(t, orig_masses.get(t, (1.0, ''))[0], POLY_LABELS.get(t, '')) for t in sorted(POLYMER_TYPES)]
 
     poly_out = f"{polymer_stem}_polymer_only.data"
     write_data_file(
@@ -351,9 +353,9 @@ def split_gel(input_path, output_stem=None, polymer_stem=None, solvent_stem=None
     # -----------------------------------------------------------------------
     TYPE_REMAP      = {3: 1, 4: 2, 5: 3}
     TYPE_LABELS_NEW = {
-        1: 'Solvent (was type 3)',
-        2: 'Bottom support — frozen (was type 4)',
-        3: 'Top piston — mobile (was type 5)',
+        1: 'solvent',     # was type 3
+        2: 'support',     # was type 4 (bottom, frozen)
+        3: 'piston',      # was type 5 (top, mobile)
     }
 
     solv_atoms_raw = [a for a in atoms if a['type'] in SOLVENT_TYPES]

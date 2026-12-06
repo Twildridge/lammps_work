@@ -154,6 +154,41 @@ The one-piston-era notebooks are in `archive/scripts/` and described in [`archiv
 
 The CLI modules `lib/isolate_gel.py` (used by `calibration_sweep` and `slab_shear_plates_periodic.py`) and `lib/split_gel.py` (used by `calibration_sweep`) stay in `scripts/lib/`. The isolated-cube shear pipeline (`isolate_gel.ipynb`, then `add_plates_to_gel.ipynb`; plates on the x-faces of a finite gel driven ±z) needs the pre-2026-09-22 `simple_shear_plates.lmp` and the pre-2026-09-23 shear notebook from git history.
 
+### Atom-type names in the data files
+
+Every builder writes a one-word name as a comment on each line of the `Masses` section:
+
+```
+Masses
+
+1 1.0  # crosslinks
+2 1.0  # polymer
+3 1.0  # solvent
+4 1.0  # support
+5 1.0  # feed_pist
+6 1.0  # perm_pist
+7 1.0  # load_plate
+```
+
+LAMMPS ignores the comments, so the decks still address the types by number. OVITO shows a comment as the type name when it is a single word, which is why none of the names has a space.
+
+| Files | Names (type number) |
+|---|---|
+| All | `crosslinks` (1), `polymer` (2), `solvent` (3) |
+| One-piston generator files (`slab_support_*`) and their `final_config_*` | `support` (4), `piston` (5) |
+| Two-piston files (`*_two_pist*`) | `support` (4), `feed_pist` (5), `perm_pist` (6), `load_plate` (7) |
+| Plate files (`*_x_plates`, `*_six_plates`, ...) | `plate_zlo` (4), `feed_pist` (5), `perm_pist` (6), `plate_zhi` (7), `plate_xlo` (8), `plate_xhi` (9), `plate_ylo` (10), `plate_yhi` (11) |
+| Periodic `*_with_plates` files | `plate` (4) |
+| `*_solvent_only` files | `solvent` (1), `support` (2), `piston` (3) |
+
+LAMMPS `write_data` drops the comments, so a `final_config_*.data` straight from a run has none. `lib/relabel_types.py` puts them back, and renames the older multi-word comments:
+
+```bash
+python scripts/lib/relabel_types.py <file-or-folder> [--dry-run]
+```
+
+It changes only the `Masses` lines, keeps the modification time, and swaps the new file in with a single rename. Files whose layout it cannot tell (the archived six-type walled files) are left alone and listed.
+
 ### Running the isolated-gel converter from the Terminal (2026-10-14)
 
 `lib/add_more_plates_to_gel.py` converts an equilibrated isolated-gel snapshot into a production input. It has no notebook. The terminal inside JupyterLab (**File → New → Terminal**) has the Python that runs the notebooks.
@@ -161,7 +196,7 @@ The CLI modules `lib/isolate_gel.py` (used by `calibration_sweep` and `slab_shea
 ```bash
 cd "<your lammps_work folder>/scripts/lib"            # quote the path, it has spaces
 python add_more_plates_to_gel.py --layout x_plates \
-    --input ../../../lammps_data_files_local/final_config_slab_support_5beads_tall_rho04_nowalls_1.0_1.0_8000000.data
+    --input ../../../lammps_data_files_local/final_config_slab_support_5beads_tall_rho04_nowalls_random_1.0_1.0_8000000.data
 ```
 
 `python` must be the Anaconda Python that runs JupyterLab. `which python` shows which is active and `conda activate base` switches to it; on Dylan's Mac it is `/opt/anaconda3/bin/python`. The same line works in a notebook cell with a leading `!` and the path relative to the notebook (`!python lib/add_more_plates_to_gel.py ...`).

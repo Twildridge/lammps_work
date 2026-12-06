@@ -157,8 +157,9 @@ def write_lammps_data(filename, atoms, bonds, box, masses):
         f.write(f"{box['zlo']:.6f} {box['zhi']:.6f} zlo zhi\n\n")
 
         f.write("Masses\n\n")
+        names = {1: 'crosslinks', 2: 'polymer', 3: 'solvent', 4: 'plate'}     # one word each: OVITO shows them as type names
         for t in range(1, n_types + 1):
-            f.write(f"{t} {masses.get(t, 1.0):.4f}\n")
+            f.write(f"{t} {masses.get(t, 1.0):.4f}" + (f"  # {names[t]}" if t in names else "") + "\n")
 
         f.write("\nAtoms\n\n")
         for i, a in enumerate(atoms, 1):

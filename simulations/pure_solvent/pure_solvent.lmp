@@ -26,9 +26,9 @@
 #             sweep:  the pressure loops
 #
 # Atom types in the solvent-only data file (produced by split_gel_data.py):
-#   1 = Solvent          (original type 3)
-#   2 = Bottom support   (original type 4) — frozen; present only if walls exist
-#   3 = Top piston       (original type 5) — frozen; present only if walls exist
+#   1 = solvent          (original type 3)
+#   2 = support          (original type 4, bottom) — frozen; present only if walls exist
+#   3 = piston           (original type 5, top) — frozen; present only if walls exist
 #
 # If no support/piston beads exist (plain solvent-only file), the script
 # degrades gracefully: the support and piston groups are empty and their

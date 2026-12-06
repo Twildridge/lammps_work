@@ -55,9 +55,10 @@ plates in [] only in the layouts that have them):
     | vacuum margin (margin_feed)
     zhi
 
-Atom types written (11): 1 crosslink, 2 chain bead, 3 solvent, 4 plate z-lo,
-5 feed piston, 6 permeate piston, 7 plate z-hi, 8 plate x-lo, 9 plate x-hi,
-10 plate y-lo, 11 plate y-hi.  Types 4/5/6/7 keep the meaning they have in the
+Atom types written (11): 1 crosslinks, 2 polymer, 3 solvent, 4 plate_zlo,
+5 feed_pist, 6 perm_pist, 7 plate_zhi, 8 plate_xlo, 9 plate_xhi,
+10 plate_ylo, 11 plate_yhi (the names in the Masses comments, one word each
+so OVITO shows them as type names).  Types 4/5/6/7 keep the meaning they have in the
 two-piston decks (lower loading plate / feed / permeate / upper loading plate), so
 lib/uniaxial.py reads the z planes of a isotropic_compression trajectory unchanged.
 One type per plate: the deck groups them by type (the old mol-ID lookup returned
@@ -72,7 +73,7 @@ HOW TO RUN IT ON THE LAPTOP (no notebook: this script IS the converter, 2026-10-
 3. Run the converter on the final configuration of the isolated-gel run, which sits in
    lammps_data_files_local next to lammps_work.  For the shear deck:
        python add_more_plates_to_gel.py --layout x_plates \
-           --input ../../../lammps_data_files_local/final_config_slab_support_5beads_tall_rho04_nowalls_1.0_1.0_8000000.data
+           --input ../../../lammps_data_files_local/final_config_slab_support_5beads_tall_rho04_nowalls_random_1.0_1.0_8000000.data
    For isotropic_compression use --layout six_plates.  `python` must be the Anaconda Python that
    runs JupyterLab (on Dylan's Mac /opt/anaconda3/bin/python; `which python` shows which one
    is active, `conda activate base` switches to it).  In a notebook cell the same line works
@@ -132,9 +133,9 @@ WALL_TYPES = (4, 5, 6, 7, 8, 9, 10, 11)
 N_TYPES = 11
 FENE_R0_MAX = 1.5
 AX = {'x': 0, 'y': 1, 'z': 2}
-TYPE_NAMES = {1: 'crosslink', 2: 'chain bead', 3: 'solvent', 4: 'plate z-lo', 5: 'feed piston',
-              6: 'permeate piston', 7: 'plate z-hi', 8: 'plate x-lo', 9: 'plate x-hi',
-              10: 'plate y-lo', 11: 'plate y-hi'}
+TYPE_NAMES = {1: 'crosslinks', 2: 'polymer', 3: 'solvent', 4: 'plate_zlo', 5: 'feed_pist',     # one word each: OVITO reads a
+              6: 'perm_pist', 7: 'plate_zhi', 8: 'plate_xlo', 9: 'plate_xhi',                    # single-word Masses comment
+              10: 'plate_ylo', 11: 'plate_yhi'}                                                  # as the type name
 # layout -> the plates it adds (the output stem is <input stem>_<layout>)
 LAYOUTS = {
     'six_plates': ('zlo', 'zhi', 'xlo', 'xhi', 'ylo', 'yhi'),   # isotropic_compression.lmp
@@ -360,7 +361,7 @@ def write_data(path, header_line, ids, mols, typ, xyz, vel, bonds, box):
             f.write(f"{box[d + 'lo']:.10f} {box[d + 'hi']:.10f} {d}lo {d}hi\n")
         f.write('\nMasses\n\n')
         for t in range(1, N_TYPES + 1):
-            f.write(f'{t} 1.0  # {TYPE_NAMES[t]}' + ('  (deck overrides with piston_mass)' if t in (T_FEED, T_PERM) else '') + '\n')
+            f.write(f'{t} 1.0  # {TYPE_NAMES[t]}\n')                         # decks override the mass of 5/6
         f.write('\nAtoms # molecular\n\n')
         np.savetxt(f, np.column_stack([ids, mols, typ, xyz, np.zeros((len(ids), 3))]),
                    fmt='%d %d %d %.10f %.10f %.10f %d %d %d')

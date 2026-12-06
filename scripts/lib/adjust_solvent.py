@@ -32,9 +32,9 @@ Usage
 
 Atom types (unchanged from isolate_gel.py output)
 -------------------------------------------------
-  1  Crosslink   (untouched)
-  2  Chain bead  (untouched)
-  3  Solvent     (deleted or inserted to reach the target)
+  1  crosslinks  (untouched)
+  2  polymer     (untouched)
+  3  solvent     (deleted or inserted to reach the target)
 """
 
 import argparse
@@ -143,8 +143,9 @@ def write_lammps_data(path, title, atoms, bonds, box, masses):
         f.write(f"{box['ylo']:.6f} {box['yhi']:.6f} ylo yhi\n")
         f.write(f"{box['zlo']:.6f} {box['zhi']:.6f} zlo zhi\n\n")
         f.write("Masses\n\n")
+        names = {1: 'crosslinks', 2: 'polymer', 3: 'solvent'}     # one word each: OVITO shows them as type names
         for t in range(1, n_atom_types + 1):
-            f.write(f"{t} {masses.get(t, 1.0):.1f}\n")
+            f.write(f"{t} {masses.get(t, 1.0):.1f}" + (f"  # {names[t]}" if t in names else "") + "\n")
         f.write("\nAtoms\n\n")
         for i, a in enumerate(atoms, 1):
             f.write(f"{i} {a['mol']} {a['type']} "

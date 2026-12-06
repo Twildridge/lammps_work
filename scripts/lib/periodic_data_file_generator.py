@@ -382,7 +382,8 @@ def generate_gel_slab_periodic(beads_per_chain=5, units_x=9, units_y=9, units_z=
         f.write(f"0.0 {box_y:.6f} ylo yhi\n")
         f.write(f"0.0 {box_z:.6f} zlo zhi\n\n")
         f.write("Masses\n\n")
-        f.write("1 1.0  # Crosslink\n2 1.0  # Chain bead\n3 1.0  # Solvent\n4 1.0  # Support (frozen)\n5 1.0  # Piston (mobile)\n\n")
+        # one-word type names (OVITO reads a single-word Masses comment as the type name); 4 is frozen, 5 mobile
+        f.write("1 1.0  # crosslinks\n2 1.0  # polymer\n3 1.0  # solvent\n4 1.0  # support\n5 1.0  # piston\n\n")
         f.write("Atoms\n\n")
         for p in particles:
             f.write(f"{p['id']} {p['mol']} {p['type']} {p['pos'][0]:.6f} {p['pos'][1]:.6f} {p['pos'][2]:.6f}\n")

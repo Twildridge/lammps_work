@@ -1230,11 +1230,12 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
         f.write(f"{lo:.6f} {box_y + piston_margin:.6f} ylo yhi\n")
         f.write(f"0.0 {box_z} zlo zhi\n\n")
         f.write("Masses\n\n")
-        f.write("1 1.0  # Crosslink\n")
-        f.write("2 1.0  # Chain bead\n")
-        f.write("3 1.0  # Solvent\n")
-        f.write("4 1.0  # Bottom support (frozen)\n")
-        f.write("5 1.0  # Top piston (mobile)\n\n")
+        # one-word type names: OVITO reads a single-word Masses comment as the type name
+        f.write("1 1.0  # crosslinks\n")
+        f.write("2 1.0  # polymer\n")
+        f.write("3 1.0  # solvent\n")
+        f.write("4 1.0  # support\n")       # bottom support, frozen
+        f.write("5 1.0  # piston\n\n")     # top piston, mobile
         f.write("Atoms\n\n")
 
         for p in particles:

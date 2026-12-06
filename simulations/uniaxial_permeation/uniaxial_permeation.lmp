@@ -19,8 +19,8 @@
 #   press_target, dp_piston, piston_mass, c_pist_frac, npt_piston_steps, settle_halt
 #   (no cont / continue_sim.sh support: every run is a fresh start)
 #
-# Atom types: 1=crosslink, 2=chain bead, 3=solvent, 4=support (frozen),
-#             5=feed piston (P_feed), 6=permeate piston (P_perm), 7=load piston
+# Atom types: 1=crosslinks, 2=polymer, 3=solvent, 4=support (frozen),
+#             5=feed_pist (P_feed), 6=perm_pist (P_perm), 7=load_plate
 #             (present in the data file; DELETED here -- permeation has no load piston).
 #
 # GEOMETRY (z from bottom to top; support BELOW the gel, i.e. the paper's figure

@@ -43,8 +43,8 @@
 #   stress_freq, thermo_freq, nsteps_shear_base, nsteps_shear, layer_thick,
 #   track_thick, num_dump_frames
 #
-# Atom types (the two-piston convention): 1=crosslink, 2=chain bead, 3=solvent,
-#   4=support, 5=feed piston, 6=permeate piston, 7=load piston.
+# Atom types (the two-piston convention): 1=crosslinks, 2=polymer, 3=solvent,
+#   4=support, 5=feed_pist, 6=perm_pist, 7=load_plate (the names in the data file's Masses comments).
 #
 # GEOMETRY (z from bottom to top, as the compression deck; boundary p p p, box
 # orthogonal and never changed):

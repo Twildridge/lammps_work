@@ -64,7 +64,7 @@ for LAY in six_plates x_plates; do
         && echo "  OK   add_more_plates_to_gel.py --layout $LAY" || { echo "  FAIL add_more_plates_to_gel.py --layout $LAY (see $ROOT/amp_$LAY.log)"; fail=1; }
 done
 # the converter notebook runs the real converter (needs a slab file); skipped when absent
-if [ -f "$SCRIPTS/../../lammps_data_files_local/final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000000.data" ]; then
+if [ -f "$SCRIPTS/../../lammps_data_files_local/final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data" ]; then
     run_nb slab_two_pistons_periodic.ipynb "s = s.replace('log_info           = True,', 'log_info           = False,').replace('output_file        = None,', 'output_file        = \"' + root + '/converter_test.data\",')"
 else
     echo "  SKIP slab_two_pistons_periodic.ipynb (no slab data file on this machine)"

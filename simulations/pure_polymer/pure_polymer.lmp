@@ -49,7 +49,7 @@
 #   Stage 1 — Gentle Langevin NVT     (WCA + FENE, NVE/limit)
 #   Stage 2 — NPT production          (single run, block-averaged output)
 #
-# Atom types:  1 = Crosslink,  2 = Chain bead,  3 = Solvent (mix only)
+# Atom types:  1 = crosslinks,  2 = polymer,  3 = solvent (mix only)
 #
 # CALIBRATION-SWEEP UPDATE (2026-08): the barostat is now ANISO (was iso) —
 # lx, ly, lz relax independently so residual normal-stress anisotropy from the

@@ -25,7 +25,7 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 
 FOLDER=simple_shear
 export DECK_FILE=simple_shear_isolated
-DATANAME=final_config_slab_support_5beads_tall_rho04_nowalls_1.0_1.0_8000000_x_plates
+DATANAME=final_config_slab_support_5beads_tall_rho04_nowalls_random_1.0_1.0_8000000_x_plates   # random network, as the single batch (2026-12-05; before: the diamond-lattice tall gel, now archived)
 INTERACTION=1.0_1.0
 NSTEPS=3000000          # hold per strain level, and the output-file tag
 export PRESS_TARGET=1.5

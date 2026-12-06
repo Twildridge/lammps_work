@@ -39,8 +39,9 @@ whole point of the converter).  Gel and solvent coordinates are identical to the
 input up to one uniform z shift (and the z "roll", see unwrap_z, which is a no-op
 for the standard input).
 
-Atom types written (7): 1 crosslink, 2 chain bead, 3 solvent, 4 support,
-5 feed piston, 6 permeate piston, 7 load piston.  Masses are 1.0 for all seven;
+Atom types written (7): 1 crosslinks, 2 polymer, 3 solvent, 4 support,
+5 feed_pist, 6 perm_pist, 7 load_plate (the names in the Masses comments, one
+word each so OVITO shows them as type names).  Masses are 1.0 for all seven;
 the decks override 5/6/7 with `mass 5 ${piston_mass}` etc. after read_data so one
 data file serves any piston mass.
 
@@ -90,11 +91,11 @@ T_FEED, T_PERM, T_LOAD = 5, 6, 7
 POLYMER_TYPES = (T_CROSSLINK, T_CHAIN)
 OVERLAP_MIN = 0.8            # sigma; same rejection radius as slab_with_support_periodic.ipynb
 FENE_R0_MAX = isolate_gel.FENE_R0_MAX
-TYPE_NAMES = {1: 'crosslink', 2: 'chain bead', 3: 'solvent', 4: 'support',
-              5: 'feed piston', 6: 'permeate piston', 7: 'load piston'}
-DEFAULT_INPUT = ('../../lammps_data_files_local/'
-                 'final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000002.data')
-SMOKE_INPUT = ('../../lammps_data_files_local/'
+TYPE_NAMES = {1: 'crosslinks', 2: 'polymer', 3: 'solvent', 4: 'support',      # one word each: OVITO reads a
+              5: 'feed_pist', 6: 'perm_pist', 7: 'load_plate'}                  # single-word Masses comment as the name
+DEFAULT_INPUT = ('../../lammps_data_files_local/'                             # random 10-bead wide slab (2026-12-05; before: the
+                 'final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data')   # diamond-lattice 14000002 slab, now archived)
+SMOKE_INPUT = ('../../lammps_data_files_local/archive/2026-07_periodic_tall_rho04_new/'
                'final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000000.data')
 
 
@@ -399,7 +400,7 @@ def write_two_pist_data(path, header_line, ids, mols, typ, xyz, vel, bonds, box,
         f.write(f"{box['zlo']:.10f} {box['zhi']:.10f} zlo zhi\n\n")
         f.write('Masses\n\n')
         for t in range(1, n_types + 1):
-            f.write(f'{t} 1.0  # {TYPE_NAMES.get(t, "")}' + ('  (deck overrides with piston_mass)' if t >= 5 else '') + '\n')
+            f.write(f'{t} 1.0  # {TYPE_NAMES[t]}\n' if t in TYPE_NAMES else f'{t} 1.0\n')   # decks override the mass of 5/6/7
         f.write('\nAtoms # molecular\n\n')
         for i in range(len(ids)):
             f.write(f'{ids[i]} {mols[i]} {typ[i]} {xyz[i, 0]:.10f} {xyz[i, 1]:.10f} {xyz[i, 2]:.10f}'
