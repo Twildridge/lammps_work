@@ -398,6 +398,28 @@ def validate_bonds(atoms, bonds, box, max_bond=FENE_R0_MAX):
 # ---------------------------------------------------------------------------
 # LAMMPS I/O
 # ---------------------------------------------------------------------------
+def find_data_file(path):
+    """`path` if it exists, otherwise the file of the same name in `<its folder>/archive/*/`.
+
+    lammps_data_files_local keeps the gels in use at the top level and moves the others to
+    archive/<month>_<lineage>/, so a path written before a file was archived still resolves.
+    A file found nowhere raises FileNotFoundError with the places that were searched."""
+    from pathlib import Path
+    p = Path(path)
+    if p.exists():
+        return p
+    arch = p.parent / 'archive'
+    hits = sorted(arch.glob(f'*/{p.name}')) if arch.is_dir() else []
+    if hits:
+        print(f'NOTE: {p.name} is archived; reading {hits[0]}')
+        return hits[0]
+    raise FileNotFoundError(
+        f'data file not found: {p}\n'
+        f'  (also looked in {arch}/*/).  Data files are not in the repository: build the file with the\n'
+        f'  generator / converter notebooks, or copy it from input_data/ on the cluster into {p.parent}.\n'
+        f'  See docs/building_data_files.md.')
+
+
 def parse_lammps_data(path):
     atoms = [];  bonds = [];  box = {};  masses = {}
     with open(path) as f:

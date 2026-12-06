@@ -124,9 +124,11 @@ def main():
     ap.add_argument('--no-log', action='store_true', help='do not append to slab_data_file_info.md')
     args = ap.parse_args()
 
-    inp, out = Path(args.input), Path(args.output)
-    if not inp.exists():
-        raise SystemExit(f"input not found: {inp}")
+    out = Path(args.output)
+    try:
+        inp = ig.find_data_file(args.input)                   # top level, else lammps_data_files_local/archive/*/
+    except FileNotFoundError as e:
+        raise SystemExit(str(e))
     iso = out.with_name(out.name.replace('_with_plates', '_isolated').replace('_film7', ''))
 
     atoms, bonds, box, masses = isolate(str(inp), args.clearance)

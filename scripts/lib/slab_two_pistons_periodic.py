@@ -95,7 +95,7 @@ TYPE_NAMES = {1: 'crosslinks', 2: 'polymer', 3: 'solvent', 4: 'support',      # 
               5: 'feed_pist', 6: 'perm_pist', 7: 'load_plate'}                  # single-word Masses comment as the name
 DEFAULT_INPUT = ('../../lammps_data_files_local/'                             # random 10-bead wide slab (2026-12-05; before: the
                  'final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data')   # diamond-lattice 14000002 slab, now archived)
-SMOKE_INPUT = ('../../lammps_data_files_local/archive/2026-07_periodic_tall_rho04_new/'
+SMOKE_INPUT = ('../../lammps_data_files_local/'                               # archived: found through isolate_gel.find_data_file
                'final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000000.data')
 
 
@@ -420,9 +420,8 @@ def write_two_pist_data(path, header_line, ids, mols, typ, xyz, vel, bonds, box,
 def convert(cfg: Config):
     """Run the whole conversion.  Returns a dict `info` (geometry, counts, paths)."""
     t_start = _dt.datetime.now()
-    inp = Path(cfg.input_file)
-    if not inp.exists():
-        raise FileNotFoundError(f'input data file not found: {inp}')
+    inp = isolate_gel.find_data_file(cfg.input_file)          # top level, else lammps_data_files_local/archive/*/
+    cfg.input_file = str(inp)
     is_smoke = inp.name.endswith('_14000000.data')
     print('=' * 78)
     print(f'slab_two_pistons_periodic converter  ({t_start:%Y-%m-%d %H:%M})')
@@ -874,7 +873,7 @@ def self_check(path):
 def check_gel_unchanged(input_file, output_file, tol=1e-6):
     """Confirm lx, ly are unchanged and gel (types 1,2) coordinates are identical to
     the input up to a uniform z shift (and any z roll).  Returns (ok, message)."""
-    a_in, _, b_in, _ = isolate_gel.parse_lammps_data(input_file)
+    a_in, _, b_in, _ = isolate_gel.parse_lammps_data(str(isolate_gel.find_data_file(input_file)))
     a_out, _, b_out, _ = isolate_gel.parse_lammps_data(output_file)
     pin = np.array([[a['x'], a['y'], a['z']] for a in a_in if a['type'] in POLYMER_TYPES])
     pout = np.array([[a['x'], a['y'], a['z']] for a in a_out if a['type'] in POLYMER_TYPES])
@@ -930,6 +929,7 @@ def cut_two_pist(input_file, output_file=None, keep_frac=0.5, log_info=True, fee
     if output_file is None:
         tag = '_half' if abs(keep_frac - 0.5) < 1e-9 else f'_keep{keep_frac:g}'
         output_file = str(inp.with_name(inp.stem + tag + '.data'))
+    inp = isolate_gel.find_data_file(inp)                     # top level, else lammps_data_files_local/archive/*/
     assert 0.0 < keep_frac < 1.0, 'keep_frac must lie in (0, 1)'
     print('=' * 78 + f'\ncut_two_pist: {inp.name}  ->  {Path(output_file).name}   (keep the bottom {keep_frac:g} of the gel)\n' + '=' * 78)
     atoms, bonds_in, box, _ = isolate_gel.parse_lammps_data(str(inp))

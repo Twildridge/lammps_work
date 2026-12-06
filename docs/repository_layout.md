@@ -144,6 +144,8 @@ the docs use the new names; text written before that date was updated in place.
 | `flow_data_local/plots/{compression,permeation,shear,bulk}/` | `flow_data_local/plots/{uniaxial_compression,uniaxial_permeation,simple_shear,isotropic_compression}/` |
 | `flow_data_local/{traj_files.nosync,chain_length,calibration_sweep,volmix_sweep,partial_stress_data}/` | the same names under `flow_data_local/raw_data/` |
 
+Inside `raw_data/traj_files.nosync/` the top level holds the trajectories of the gels in use (rot45 and random networks). The rest are in `archive/<month>_<lineage>/`, with the folder names of the `lammps_data_files_local` archive, and a `README.md` there lists them. `Config.traj()` in `lib/uniaxial.py` checks the top level and then the archive folders, so notebooks for archived runs still find their trajectories.
+
 Not renamed:
 
 * Data files. `<stem>_two_pist.data`, `_two_pist_pm40.data` and so on keep the suffix: it is what

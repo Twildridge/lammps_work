@@ -378,9 +378,8 @@ def write_data(path, header_line, ids, mols, typ, xyz, vel, bonds, box):
 def convert(cfg: Config):
     """Run the whole conversion.  Returns a dict `info` (geometry, counts, paths)."""
     t_start = _dt.datetime.now()
-    inp = Path(cfg.input_file)
-    if not inp.exists():
-        raise FileNotFoundError(f'input data file not found: {inp}')
+    inp = s2p.isolate_gel.find_data_file(cfg.input_file)      # top level, else lammps_data_files_local/archive/*/
+    cfg.input_file = str(inp)
     print('=' * 78)
     print(f'add_more_plates_to_gel converter  ({t_start:%Y-%m-%d %H:%M})')
     print(f'  layout: {cfg.layout} -> plates {list(cfg.plates) or "none"} + feed/permeate wet pistons  ({LAYOUT_DECK[cfg.layout]})')

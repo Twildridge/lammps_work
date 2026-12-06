@@ -544,7 +544,15 @@ class Config:
         return self.DATA_DIR / f'{name}_{self.DATANAME}_{self.INTERACTION}_{t if t is not None else "*"}_v.{ext}'
 
     def traj(self, name, lvl=None):
-        return self.TRAJ_DIR / f'{name}_{self.stem(lvl)}.lammpstrj'
+        """the trajectory file: TRAJ_DIR/<name>_<stem>.lammpstrj, or the same name in TRAJ_DIR/archive/<lineage>/
+        when it is not at the top level (trajectories of the gels no longer in use are archived there, 2026-12-05).
+        A missing file keeps the top-level path, which is where the sync puts it."""
+        p = self.TRAJ_DIR / f'{name}_{self.stem(lvl)}.lammpstrj'
+        if not _present(p):
+            for d in sorted((self.TRAJ_DIR / 'archive').glob('*/')):
+                if _present(d / p.name):
+                    return d / p.name
+        return p
 
     def plot(self, stem, lvl=None):
         t = self.tag_for(lvl) or 'untagged'
