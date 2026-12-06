@@ -6,9 +6,11 @@
  "dataname": "final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates",
  "deck": "isotropic_compression",
  "deck_file": "isotropic_compression.lmp",
- "dt": null,
- "ended": null,
- "final_data": [],
+ "dt": 0.005,
+ "ended": "2026-12-06 12:21:40",
+ "final_data": [
+  "final_isocomp_final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates_1.0_1.0_3000000.data"
+ ],
  "input_data": "final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates.data",
  "interaction": "1.0_1.0",
  "job_id": "56244990",
@@ -17,8 +19,8 @@
  "run_dir": "/home/dpollard/Documents/lammps_runs/isotropic_compression/isotropic_compression_final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates_1.0_1.0_20261205_073122",
  "run_name": "isotropic_compression_final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates_1.0_1.0_20261205_073122",
  "started": "2026-12-05 07:31:22",
- "status": "running",
- "steps_done": null,
+ "status": "complete",
+ "steps_done": 39150000,
  "vars": "-var dataname final_config_slab_support_10beads_cube10_rho044_nowalls_random_br2_s11_1.0_1.0_16000000_six_plates -var interaction 1.0_1.0 -var epsSS 1.0 -var epsSP 1.0 -var nsteps 3000000 -var oldsteps 0 -var totsteps 3000000 -var wall_timeout 127199 -var press_target 1.5 -var seat_mode rg -var disp_fine_nfreq 5000 -var unload 1 -var unload_steps 0 -var unload_margin 3.0 -var snap_data 2 -var strains 0.1 -var strains_list 0.1 -var compressions 0.1426 0.1826 0.2213 0.271 0.3859 -var compressions_list 0.1426 0.1826 0.2213 0.271 0.3859 -var nsteps_eq 200000 -var nsteps_prod 100000",
- "wall_seconds": null
+ "wall_seconds": 103810
 }
