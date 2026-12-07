@@ -142,9 +142,11 @@ class Config(uni.Config):
                                           # LONGEST run of consecutive points (the eps_vol = 0 reading + the levels with a
                                           # defined K, in order of strain) that is collinear within SS_FIT_TOL -- its slope is K,
                                           # its intercept minus the eps_vol = 0 reading the zero-strain offset.  'first': the
-                                          # through-anchor slope of the first SS_FIT_NPTS such levels (the older rule)
-    SS_FIT_TOL: float = 0.05              # 'auto' collinearity: every point of the run within this fraction of the run's
-                                          # stress span of its line (ties -> the straightest run)
+                                          # through-anchor slope of the first SS_FIT_NPTS such levels (the older rule).
+                                          # 'lead': a free line through the first SS_FIT_NPTS points, the eps_vol = 0
+                                          # reading counted as the first
+    SS_FIT_TOL: float = 0.05              # 'auto' collinearity: every point of the run within this fraction of the stress
+                                          # span of ALL the points of its line (ties -> the straightest run)
     SS_FIT_NMIN: int = 3                  # 'auto': shortest run considered
     PLATE_AREA: str = 'gap'               # plate pressure = load / face area.  'gap': the face enclosed by the other two
                                           # plate pairs, (gap_a - 2 contact_gap)(gap_b - 2 contact_gap), constant over a
@@ -153,6 +155,10 @@ class Config(uni.Config):
     M_REF: object = None                  # longitudinal modulus M of the SAME gel from the uniaxial notebooks: gives
                                           # G = (3/4)(M - K) and the confined D_c = (M/K) D_m.  None -> both skipped
     G_REF: object = None                  # shear modulus to compare that G with (shear or uniaxial notebook); optional
+    G_RECORD: object = None               # closure figure of the sweep: path of the shear record (shear.save_G_record);
+                                          # None -> flow_data_local/raw_data/simple_shear/G_record_latest.json
+    G_MATCH_TOL: float = 0.05             # closure: a uniaxial level is tested against the shear level nearest in strain
+                                          # when |gamma - eps| is within this
     SYNC_TRAJ: bool = True                # pull traj_ref / traj_stress too (large): add_volume_fractions tessellates them
     SYNC_SNAPSHOTS: bool = True           # pull the run's snapshot data files too (decks since 2026-12-04, SNAP_DATA): the seated
                                           # gel before the first drive and the compressed gel at the end of a level's hold,
@@ -1415,17 +1421,20 @@ def fig_K_sweep(cfg, R, levels):
 
 def linear_run(e, s, tol=0.05, n_min=3):
     """Longest run of consecutive points (e, s sorted by e) that a free straight line fits with every
-    residual within tol * (stress span of the run).  Ties go to the straightest run; if no run of
-    n_min points passes, the straightest run of n_min points is returned with ok=False.
-    Returns dict(i0, i1, slope, icpt, score) with the run = indices i0..i1 inclusive."""
+    residual within tol * (stress span of ALL the points).  Ties go to the straightest run; if no run
+    of n_min points passes, the straightest run of n_min points is returned with ok=False.
+    Returns dict(i0, i1, slope, icpt, score) with the run = indices i0..i1 inclusive.
+    The tolerance is the same absolute stress for every run (2026-12-07).  Until then it was a
+    fraction of each run's OWN stress span, which let a steep high-strain run pass with a residual
+    that failed a small-strain run: on a stiffening curve the fit went to the last points."""
     e, s = np.asarray(e, float), np.asarray(s, float)
     n, best, fallback = len(e), None, None
+    span = max(s.max() - s.min(), 1e-300) if n else 1.0
     for w in range(n, n_min - 1, -1):
         cands = []
         for i in range(0, n - w + 1):
             ee, ss = e[i:i + w], s[i:i + w]
             k, b = np.polyfit(ee, ss, 1)
-            span = max(ss.max() - ss.min(), 1e-300)
             score = float(np.abs(ss - (k * ee + b)).max() / span)
             cands.append(dict(i0=i, i1=i + w - 1, slope=float(k), icpt=float(b), score=score, n=w, ok=score <= tol))
         good = [c for c in cands if c['ok']]
@@ -1444,9 +1453,13 @@ def fig_stress_strain_sweep(cfg, R, levels):
       SS_FIT_MODE 'auto'  -- free line through the longest collinear run (linear_run; the eps_vol = 0
                              reading is a candidate point).  K = slope (R['K_small_*']); the line's
                              intercept minus the eps_vol = 0 reading = zero-strain offset (R['ss_fit_*']).
+      SS_FIT_MODE 'lead'  -- free line through the first SS_FIT_NPTS points, the eps_vol = 0 reading
+                             counted as the first (2026-12-07); K and offset as in 'auto'.
       SS_FIT_MODE 'first' -- through-anchor slope of the first SS_FIT_NPTS levels with a defined K."""
     fig, ax = plt.subplots(figsize=(9, 6), constrained_layout=True)
-    auto = str(getattr(cfg, 'SS_FIT_MODE', 'auto')).lower() == 'auto'
+    mode = str(getattr(cfg, 'SS_FIT_MODE', 'auto')).lower()
+    lead = mode == 'lead'
+    auto = mode in ('auto', 'lead')      # both are free fits whose candidate points include the eps_vol = 0 reading
     n_fit = None if cfg.SS_FIT_NPTS is None else int(max(1, cfg.SS_FIT_NPTS))
     fits = []
 
@@ -1466,13 +1479,20 @@ def fig_stress_strain_sweep(cfg, R, levels):
             # candidate points: the eps_vol = 0 reading (if measured) then the usable levels
             ec = np.concatenate([[0.0] if np.isfinite(s0) else [], e[o]])
             sc = np.concatenate([[s0] if np.isfinite(s0) else [], s[o]])
-            run = linear_run(ec, sc, tol=cfg.SS_FIT_TOL, n_min=int(cfg.SS_FIT_NMIN))
+            if lead:               # free line through the first SS_FIT_NPTS candidate points
+                w = min(n_fit or len(ec), len(ec))
+                k_, b_ = np.polyfit(ec[:w], sc[:w], 1)
+                span_ = max(sc.max() - sc.min(), 1e-300)
+                run = dict(i0=0, i1=w - 1, slope=float(k_), icpt=float(b_), n=w, ok=True,
+                           score=float(np.abs(sc[:w] - (k_ * ec[:w] + b_)).max() / span_))
+            else:
+                run = linear_run(ec, sc, tol=cfg.SS_FIT_TOL, n_min=int(cfg.SS_FIT_NMIN))
             slope, icpt = run['slope'], run['icpt']
             ef = ec[run['i0']:run['i1'] + 1]
             info = dict(run, n=len(ef), e_lo=float(ef.min()), e_hi=float(ef.max()), anchor_in=bool(run['i0'] == 0 and np.isfinite(s0)),
-                        offset=float(icpt - anchor) if np.isfinite(s0) else np.nan, mode='auto')
-            print(f"  stress-strain K fit ({name.split()[0]}): longest collinear run = {info['n']} of {len(ec)} points, eps {info['e_lo']:.4f}..{info['e_hi']:.4f}"
-                f" (max residual {run['score']*100:.1f}% of the run's stress span, tolerance {cfg.SS_FIT_TOL*100:.0f}%)"
+                        offset=float(icpt - anchor) if np.isfinite(s0) else np.nan, mode=mode)
+            print(f"  stress-strain K fit ({name.split()[0]}): {'first' if lead else 'longest collinear run ='} {info['n']} of {len(ec)} points, eps {info['e_lo']:.4f}..{info['e_hi']:.4f}"
+                f" (max residual {run['score']*100:.1f}% of the stress span of all the points, tolerance {cfg.SS_FIT_TOL*100:.0f}%)"
                 + ('' if run['ok'] else '  -- NO run passed the tolerance: straightest short run shown')
                 + f";  slope K = {slope:.4f}, intercept {icpt:+.5f} = eps_vol=0 reading {anchor:+.5f} {icpt-anchor:+.5f}")
         else:
@@ -1516,7 +1536,7 @@ def fig_stress_strain_sweep(cfg, R, levels):
     npts = int(ok.sum()) + 1
     ax.set_title('Plateau stress vs volumetric strain:  ' +
                  ',  '.join(f"$K_{{\\rm {n[:4]}}}\\approx{sig(s)}$ ({k} pts)" for n, s, k in fits)
-                 + (f"  --  longest collinear run of the {npts} points" if auto else "  --  small-strain slopes through $\\varepsilon_{vol}=0$")
+                 + (f"  --  free fit of the first {min(n_fit or npts, npts)} of the {npts} points" if lead else f"  --  longest collinear run of the {npts} points" if auto else "  --  small-strain slopes through $\\varepsilon_{vol}=0$")
                  + '\n' + cfg.sim_name, fontsize=12)
     ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
     ax.set_ylabel(r'plateau stress  (LJ)')
@@ -1552,14 +1572,184 @@ def fig_isotropy_sweep(cfg, R, levels):
     return _save(fig, cfg, 'sweep_isotropy')
 
 
-def fig_closure_sweep(cfg, R, levels):
-    """K, the uniaxial M (M_REF) and G = (3/4)(M - K) vs volumetric strain."""
-    if cfg.M_REF is None:
-        print('closure figure skipped (set M_REF in the Config to the M of the uniaxial notebook)')
+def closure_table(cfg, R, levels, rec):
+    """The closure M = K + 4G/3 as ONE comparison of measured stresses (2026-12-07): the mean network
+    stress increment dPi of each uniaxial level (record, eps_vol = eps) against the isotropic sweep's
+    dPi(eps_vol) = Pi_int - Pi_ref read at the same volumetric strain (piecewise-linear between the
+    two bracketing isotropic points, the eps_vol = 0 point included; no extrapolation).
+    Uncertainty of the difference, all 95 % half-widths in quadrature: the uniaxial dPi, the two
+    bracketing isotropic increments (interpolation weights), the two strains times the local
+    slope, and the chord error of interpolating a curved line.  Returns one dict per uniaxial level inside the isotropic strain range."""
+    Ls = _usable(levels)
+    e = np.array([0.0] + [L['eps'] for L in Ls])
+    eh = np.array([0.0] + [L.get('eps_half', 0.0) for L in Ls])
+    r0 = float(R.get('Pi_ref_half') or 0.0)
+    d = np.array([0.0] + [L['Pi_int'] - R['Pi_ref'] for L in Ls])
+    dh = np.array([0.0] + [np.hypot(L['Pi_half'], r0) for L in Ls])
+    out = []
+    for r in rec['levels']:
+        if r.get('dPi') is None or not np.isfinite(r['dPi']) or not (e[0] < r['eps'] <= e[-1]):
+            continue
+        k = int(np.searchsorted(e, r['eps']))            # e[k-1] < eps <= e[k]
+        w = (r['eps'] - e[k - 1]) / (e[k] - e[k - 1])
+        slope = (d[k] - d[k - 1]) / (e[k] - e[k - 1])
+        iso_v = d[k - 1] + w * (d[k] - d[k - 1])
+        # chord error of the linear interpolation on a curved line: |f''| (x - a)(b - x) / 2, f'' from the change of
+        # slope to the neighbouring segments (the larger one)
+        sl = np.diff(d) / np.diff(e)
+        curv = max([abs(sl[m] - sl[m - 1]) / (0.5 * (e[m + 1] - e[m - 1])) for m in (k - 1, k) if 1 <= m < len(sl)] or [0.0])
+        chord = 0.5 * curv * (r['eps'] - e[k - 1]) * (e[k] - r['eps'])
+        iso_h = np.sqrt(((1 - w) * dh[k - 1]) ** 2 + (w * dh[k]) ** 2 + (slope * ((1 - w) * eh[k - 1] + w * eh[k])) ** 2 + chord ** 2)
+        diff = r['dPi'] - iso_v
+        half = float(np.sqrt(r['dPi_half'] ** 2 + iso_h ** 2 + (slope * r.get('eps_half', 0.0)) ** 2))
+        out.append(dict(level=r['level'], eps=r['eps'], uni=r['dPi'], uni_half=r['dPi_half'], iso=float(iso_v), iso_half=float(iso_h),
+                        diff=float(diff), half=half, ratio=float(r['dPi'] / iso_v) if iso_v else np.nan,
+                        between=(float(e[k - 1]), float(e[k])), ok=bool(abs(diff) <= half)))
+    return out
+
+
+def load_G_record(cfg):
+    """The shear record for the closure (cfg.G_RECORD or the newest), or None."""
+    import json
+    p = Path(cfg.G_RECORD) if cfg.G_RECORD else Path(cfg.base_dir) / 'raw_data' / 'simple_shear' / 'G_record_latest.json'
+    if not p.exists():
         return None
+    rec = json.loads(p.read_text())
+    rec['path'] = str(p)
+    return rec
+
+
+def closure_three(cfg, T, rec, grec):
+    """M = K + 4G/3 from three runs (2026-12-07): M of a uniaxial level, K of the isotropic sweep read
+    at the same volumetric strain (closure_table's interpolated dPi / eps) and G of the shear level
+    nearest in strain (network sigma'_xz / gamma), when |gamma - eps| <= cfg.G_MATCH_TOL.  The three
+    come from separate runs, so their 95 % half-widths add in quadrature:
+        half(M - K - 4G/3) = sqrt(h_M^2 + h_K^2 + (16/9) h_G^2),
+    each h the larger side of the estimator's own interval (strain CIs are inside them)."""
+    gl = [g for g in (grec or {}).get('levels', []) if g.get('G_net') is not None]
+    by = {r['level']: r for r in rec['levels']}
+    out = []
+    for q in T:
+        if not gl:
+            break
+        g = min(gl, key=lambda g: abs(g['gamma'] - q['eps']))
+        if abs(g['gamma'] - q['eps']) > float(cfg.G_MATCH_TOL):
+            continue
+        r = by[q['level']]
+        M, hM = r['M_net'], max(r['M_net'] - r['M_net_lo'], r['M_net_hi'] - r['M_net'])
+        K, hK = q['iso'] / q['eps'], q['iso_half'] / q['eps']
+        G, hG = g['G_net'], max(g['G_net'] - g['G_net_lo'], g['G_net_hi'] - g['G_net'])
+        rhs, hr = K + 4.0 * G / 3.0, float(np.hypot(hK, 4.0 * hG / 3.0))
+        res, half = M - rhs, float(np.sqrt(hM ** 2 + hr ** 2))
+        out.append(dict(level=q['level'], eps=q['eps'], gamma=g['gamma'], M=M, M_half=hM, K=K, K_half=hK, G=G, G_half=hG,
+                        rhs=rhs, rhs_half=hr, res=float(res), half=half, ok=bool(abs(res) <= half)))
+    return out
+
+
+def fig_closure_sweep(cfg, R, levels):
+    """Closure M = K + 4G/3 between the isotropic sweep (K) and the uniaxial sweep (M, G), from measured
+    quantities with their own CIs (2026-12-07).  Reads the uniaxial record (cfg.M_RECORD, else
+    flow_data_local/raw_data/uniaxial_compression/M_record_latest.json; uniaxial.save_M_record).
+      (a) mean network stress increment dPi vs volumetric strain, both decks -- the closure itself:
+          in uniaxial strain dPi/eps = M - 4G/3, so the two curves coincide if the closure holds.
+          Nothing is divided by a strain and no number of one run is combined with one of the other.
+      (b) the moduli against volumetric strain: K (isotropic), K = dPi/eps of the uniaxial run, and
+          the uniaxial M and G (context).  All are secants from each run's own eps = 0 reference.
+          With a shear record (cfg.G_RECORD, else simple_shear/G_record_latest.json; shear.save_G_record)
+          also the G measured in shear, at its gamma, and K (isotropic) + 4G/3 (shear) next to the M of
+          the uniaxial level it is compared with (closure_three: three runs, three independent CIs).
+    closure_table prints the comparison at each uniaxial level.  Before this date the figure drew
+    G = (3/4)(M_REF - K) with M_REF one number typed into the Config (no uncertainty, one strain);
+    that is drawn only when no record with the mean-stress columns is found."""
     levels = _usable(levels)
     if not levels:
         print('closure figure skipped (no level has a defined K)')
+        return None
+    rec = uni.load_M_record(cfg)
+    rows = [r for r in (rec or {}).get('levels', []) if r.get('dPi') is not None and np.isfinite(r['dPi'])]
+    if not rows:
+        print('closure: no uniaxial record with the mean-stress columns (rerun the save_M_record cell of uniaxial_compression_sweep.ipynb'
+              + (f'; found {rec["path"]} without them)' if rec else '; none found)'))
+        return _fig_closure_sweep_mref(cfg, R, levels)
+    ci = int(cfg.ci_level * 100)
+    fig, (axA, axB) = plt.subplots(1, 2, figsize=(18, 6.5), constrained_layout=True)
+    fig.suptitle(f"Closure $M = K + \\frac{{4}}{{3}}G$: isotropic sweep {cfg.RUN_ID} vs uniaxial sweep {rec.get('run_id', '?')}   ({ci}% CIs)",
+                 fontsize=13, fontweight='bold')
+    r0 = float(R.get('Pi_ref_half') or 0.0)
+    e = np.array([L['eps'] for L in levels]); eh = np.array([L.get('eps_half', 0.0) for L in levels])
+    d = np.array([L['Pi_int'] - R['Pi_ref'] for L in levels]); dh = np.array([np.hypot(L['Pi_half'], r0) for L in levels])
+    ue = np.array([r['eps'] for r in rows]); ueh = np.array([r.get('eps_half', 0.0) for r in rows])
+    ud = np.array([r['dPi'] for r in rows]); udh = np.array([r['dPi_half'] for r in rows])
+    kw = dict(lw=2, ms=10, capsize=5)
+    axA.errorbar(np.r_[0, e], np.r_[0, d], yerr=np.r_[0, dh], xerr=np.r_[0, eh], fmt='o-', color=WONG['blue'], label=r'isotropic:  $\Delta\mathit{\Pi}$ (interior, mean of the three axes)', **kw)
+    axA.errorbar(np.r_[0, ue], np.r_[0, ud], yerr=np.r_[0, udh], xerr=np.r_[0, ueh], fmt='s-', color=WONG['vermillion'],
+                 label=r"uniaxial:  $\frac{1}{3}(\Delta\sigma'_{zz}+\Delta\sigma'_{xx}+\Delta\sigma'_{yy})$", **kw)
+    axA.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$  (uniaxial: $\varepsilon$)')
+    axA.set_ylabel(r'mean network stress increment  (LJ)')
+    axA.grid(alpha=0.3); smart_legend(axA, fontsize=11)
+
+    _ser(axB, e, levels, 'K_net', 'o', WONG['blue'], '$K$ isotropic')
+    ku = np.array([r['K_uni'] for r in rows])
+    axB.errorbar(ue, ku, yerr=[ku - [r['K_uni_lo'] for r in rows], [r['K_uni_hi'] for r in rows] - ku], fmt='s-', color=WONG['vermillion'],
+                 label=r'$K$ uniaxial $= \Delta\mathit{\Pi}/\varepsilon$  ($= M - \frac{4}{3}G$)', **kw)
+    m = np.array([r['M_net'] for r in rows])
+    axB.errorbar(ue, m, yerr=[m - [r['M_net_lo'] for r in rows], [r['M_net_hi'] for r in rows] - m], fmt='D:', color='k', mfc='none',
+                 lw=1.5, ms=8, capsize=4, alpha=0.8, label='$M$ uniaxial (network)')
+    for comp, mk in (('xx', '^'), ('yy', 'v')):
+        gr = [r for r in rows if r.get('G_' + comp) is not None]
+        if gr:
+            g = np.array([r['G_' + comp] for r in gr])
+            axB.errorbar([r['eps'] for r in gr], g, yerr=[g - [r[f'G_{comp}_lo'] for r in gr], [r[f'G_{comp}_hi'] for r in gr] - g], fmt=mk + ':',
+                         color=WONG['green'], mfc='none', lw=1.5, ms=8, capsize=4, alpha=0.8, label=f"$G$ uniaxial, from {comp}")
+    axB.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$  (uniaxial: $\varepsilon$)')
+    axB.set_ylabel('secant modulus  (LJ units)')
+    T = closure_table(cfg, R, levels, rec)
+    R['closure'] = T
+    grec = load_G_record(cfg)
+    T3 = closure_three(cfg, T, rec, grec) if grec else []
+    R['closure_three'] = T3
+    gl = [g for g in (grec or {}).get('levels', []) if g.get('G_net') is not None]
+    if gl:
+        gg = np.array([g['G_net'] for g in gl])
+        axB.errorbar([g['gamma'] for g in gl], gg, yerr=[gg - [g['G_net_lo'] for g in gl], [g['G_net_hi'] for g in gl] - gg],
+                     xerr=[g.get('gamma_half', 0.0) for g in gl], fmt='D', color=WONG['green'], ms=10, lw=2, capsize=5,
+                     label=r"$G$ shear deck, $\sigma'_{xz}/\gamma$  (at $\gamma$)")
+    if T3:
+        v = np.array([q['rhs'] for q in T3])
+        axB.errorbar([q['eps'] + 0.004 for q in T3], v, yerr=[q['rhs_half'] for q in T3], fmt='*', color=WONG['reddishpurple'],
+                     ms=16, lw=2, capsize=5, label=r'$K_{\rm isotropic}+\frac{4}{3}G_{\rm shear}$  (compare with $M$)')
+    axB.grid(alpha=0.3); axB.set_ylim(bottom=0); smart_legend(axB, fontsize=11)
+
+    print(f"closure M = K + 4G/3, as mean network stress increments at equal volumetric strain  (uniaxial record: {rec['path']})")
+    print(f"  {'uniaxial level':>14s} {'eps_vol':>8s} {'dPi uniaxial':>20s} {'dPi isotropic (interp.)':>26s} {'difference':>20s} {'ratio':>6s}")
+    for q in T:
+        print(f"  {q['level']:>14s} {q['eps']:8.4f} {q['uni']:10.5f} ± {q['uni_half']:.5f} {q['iso']:16.5f} ± {q['iso_half']:.5f} "
+              f"{q['diff']:+10.5f} ± {q['half']:.5f} {q['ratio']:6.2f}   {'consistent' if q['ok'] else 'DIFFERENT'}"
+              f"   (between eps_vol {q['between'][0]:.3f} and {q['between'][1]:.3f})")
+    skipped = [r['level'] for r in rows if r['level'] not in {q['level'] for q in T}]
+    if skipped:
+        print(f"  not compared (outside the isotropic strain range, no extrapolation): {', '.join(skipped)}")
+    print(f"  ± = {ci}% half-widths in quadrature (uniaxial dPi; the two bracketing isotropic increments; both strains times the local slope; the chord error of the interpolation).")
+    if T3:
+        print(f"closure M = K + 4G/3 from three runs: M uniaxial, K isotropic at the same eps_vol, G shear deck ({grec.get('run_id', '?')}; record: {grec['path']})")
+        print(f"  {'uniaxial level':>14s} {'eps':>7s} {'gamma':>7s} {'M':>17s} {'K':>17s} {'G (shear)':>17s} {'K + 4G/3':>17s} {'M - K - 4G/3':>19s}")
+        for q in T3:
+            print(f"  {q['level']:>14s} {q['eps']:7.4f} {q['gamma']:7.4f} {q['M']:8.4f} ± {q['M_half']:.4f} {q['K']:8.4f} ± {q['K_half']:.4f} "
+                  f"{q['G']:8.4f} ± {q['G_half']:.4f} {q['rhs']:8.4f} ± {q['rhs_half']:.4f} {q['res']:+10.4f} ± {q['half']:.4f}   {'consistent' if q['ok'] else 'DIFFERENT'}")
+        print(f"  three separate runs: half-widths in quadrature, sqrt(h_M^2 + h_K^2 + (16/9) h_G^2); a uniaxial level is paired with the shear level"
+              f" nearest in strain, within G_MATCH_TOL = {cfg.G_MATCH_TOL:g}.")
+    elif grec is None:
+        print('  no shear record (run the save_G_record cell of a simple_shear notebook): the G measured in shear is not drawn')
+    if rec.get('dataname') and rec['dataname'] != cfg.DATANAME:
+        print(f"  NOTE: the two sweeps are different data files (uniaxial: {rec['dataname']}), each with its own seated eps = 0 reference;\n"
+              f"        a difference is a statement about the pair, not about the closure alone.")
+    return _save(fig, cfg, 'sweep_moduli_closure')
+
+
+def _fig_closure_sweep_mref(cfg, R, levels):
+    """The pre-2026-12-07 closure figure: G = (3/4)(M_REF - K) with M_REF a single Config number."""
+    if cfg.M_REF is None:
+        print('closure figure skipped (no uniaxial record and no M_REF in the Config)')
         return None
     fig, ax = plt.subplots(figsize=(9, 6), constrained_layout=True)
     eps = np.array([L['eps'] for L in levels])
@@ -1570,7 +1760,7 @@ def fig_closure_sweep(cfg, R, levels):
         ax.axhline(float(cfg.G_REF), color=WONG['green'], ls=':', lw=1.5, label=f'$G$ (G_REF) = {sig(float(cfg.G_REF))}')
     ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
     ax.set_ylabel('modulus  (LJ units)')
-    ax.set_title(r'Closure $M = K + \frac{4}{3}G$ across the sweep', fontsize=15)
+    ax.set_title(r'Closure $M = K + \frac{4}{3}G$ across the sweep (M_REF: one number, no uncertainty)', fontsize=13)
     ax.grid(alpha=0.3)
     smart_legend(ax, fontsize=12)
     return _save(fig, cfg, 'sweep_moduli_closure')

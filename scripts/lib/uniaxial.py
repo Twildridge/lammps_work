@@ -2209,6 +2209,29 @@ def load_level(cfg, R, lvl, verbose=True):
             f"sigma'_zz/sigma'_{comp} (plateau) = {ratio_plat:.3f} ± {ratio_plat_err:.3f}"
             + (f"   (ref sigma'_{comp} subtracted: {S['ref_net']:+.4f})" if cfg.G_SUBTRACT_REF else ''))
 
+    # ---- mean network stress increment -> the K this run measures itself (2026-12-07) --------------
+    # uniaxial strain: eps_vol = eps, so K = dPi / eps with dPi = (dsigma'_zz + dsigma'_xx + dsigma'_yy)/3.
+    # It equals M - 4G/3 identically, but is taken per bin from the three components, so the sigma'_zz
+    # and the strain that M and G share enter once (M and G are NOT independent: propagating their two
+    # CIs in quadrature through M - 4G/3 would be wrong).  CI: bin scatter (+) the three reference
+    # readings (+) the strain, as for M; the unrelaxed excess (isotropic) widens the lower bound.
+    L['K_uni'] = None
+    if all(L['stress'].get(c) is not None for c in ('xx', 'yy')):
+        im = L['interior'] if L['interior'].sum() >= 3 else L['in_mem']
+        dpi = dzz_p.copy()
+        for c in ('xx', 'yy'):
+            dpi = dpi + (L['stress'][c]['net_plat'] - L['stress'][c]['ref_net'])
+        dpi = (dpi / 3.0)[im]
+        dpi = dpi[np.isfinite(dpi)]
+        pm_, plo_, phi_ = mean_ci(dpi, cfg.ci_level)
+        rh = np.sqrt(sum(float((R['stress'].get(c) or {}).get('net_interior_half', 0.0)) ** 2 for c in COMPONENTS)) / 3.0
+        dh = float(np.sqrt(((phi_ - plo_) / 2) ** 2 + rh ** 2))
+        k_ = pm_ / eps
+        kh = float(np.sqrt((dh / eps) ** 2 + (k_ * eps_h / eps) ** 2))
+        L['K_uni'] = dict(dPi=float(pm_), dPi_half=dh, K=float(k_), lo=float(k_ - kh - L['M_sys']), hi=float(k_ + kh), nbins=len(dpi))
+        say(f"  mean network stress increment dPi = {pm_:.5f} ± {dh:.5f}  ->  K = dPi/eps = {k_:.4f} [{L['K_uni']['lo']:.4f}, {L['K_uni']['hi']:.4f}]"
+            f"   (= M - 4G/3 of this level, from the three components)")
+
     # ---- two-piston: wet-piston bath check + solvent expelled (2026-09-16) ----
     L['wet'] = load_wet_pistons(cfg, R, lvl, plat_from=L['halt_ts'])
     if L['wet'] is not None:
@@ -5921,6 +5944,14 @@ def save_M_record(cfg, R, levels, path=None):
                          dP_pist=float(L.get('dP_pist', np.nan)),
                          dP_pist_half=float((L['M_pist_hi'] - L['M_pist_lo']) / 2 * L['eps_M']) if 'M_pist' in L else np.nan,
                          M_net=float(L['M_net']), M_pist=float(L.get('M_pist', np.nan)), M_sys=float(L.get('M_sys', 0.0))))
+        # closure quantities (2026-12-07; isotropic.fig_closure_sweep reads them): the CIs of M and G, and the mean
+        # network stress increment with the K it gives (see load_level)
+        rows[-1].update(M_net_lo=float(L['M_net_lo']), M_net_hi=float(L['M_net_hi']))
+        for comp, g in (L.get('G') or {}).items():
+            rows[-1].update({f'G_{comp}': float(g['G']), f'G_{comp}_lo': float(g['lo']), f'G_{comp}_hi': float(g['hi'])})
+        if L.get('K_uni'):
+            ku = L['K_uni']
+            rows[-1].update(dPi=ku['dPi'], dPi_half=ku['dPi_half'], K_uni=ku['K'], K_uni_lo=ku['lo'], K_uni_hi=ku['hi'])
     n_fit = int(max(1, cfg.SS_FIT_NPTS))
     e = np.array([r['eps'] for r in rows[:n_fit]])
     slopes = {k: float(np.sum(e * np.array([r[k] for r in rows[:n_fit]])) / np.sum(e ** 2)) for k in ('dsig_net', 'dP_pist')}

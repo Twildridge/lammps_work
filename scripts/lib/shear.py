@@ -2534,3 +2534,30 @@ def print_summary(cfg, levels):
         print('  D_c / kappa: no unload files (the run had UNLOAD=0); the compression hold itself is not used for a diffusivity')
 
 
+
+
+# ===========================================================================
+#  SHEAR RECORD (2026-12-07): what the closure figure of the isotropic sweep reads
+# ===========================================================================
+def save_G_record(cfg, R, levels, path=None):
+    """Write the run's shear record (per level: the strain G divides by with its CI half-width and
+    every G estimator with its CI) to <DATA_DIR>/G_record.json and to
+    flow_data_local/raw_data/simple_shear/G_record_latest.json (isotropic.fig_closure_sweep reads
+    the latter unless its Config names another: G_RECORD)."""
+    import json, datetime
+    rows = []
+    for L in sorted(levels, key=lambda L: L['gamma']):
+        r = dict(level=str(L['lvl']), gamma=float(L['gamma']), gamma_src=str(L.get('gamma_src', 'applied')),
+                 gamma_half=float(L.get('gamma_half', 0.0)), gamma_applied=float(L.get('gamma_applied', L['gamma'])))
+        for key, g in (L.get('G') or {}).items():
+            r.update({f'G_{key}': float(g['G']), f'G_{key}_lo': float(g['lo']), f'G_{key}_hi': float(g['hi'])})
+        rows.append(r)
+    rec = dict(run_id=cfg.RUN_ID, sim_name=cfg.sim_name, dataname=cfg.DATANAME, G_STRAIN=cfg.G_STRAIN,
+               saved=datetime.datetime.now().isoformat(timespec='minutes'), levels=rows)
+    outs = [Path(path)] if path else [cfg.DATA_DIR / 'G_record.json', cfg.DATA_DIR.parent / 'G_record_latest.json']
+    for o in outs:
+        o.parent.mkdir(parents=True, exist_ok=True)
+        o.write_text(json.dumps(rec, indent=1, default=lambda x: None if (isinstance(x, float) and not np.isfinite(x)) else float(x)))
+    print(f"shear record saved ({len(rows)} level(s); G_network "
+          + ', '.join(f"{r['G_net']:.4f} at gamma {r['gamma']:.3f}" for r in rows if 'G_net' in r) + '):\n  ' + '\n  '.join(str(o) for o in outs))
+    return rec
