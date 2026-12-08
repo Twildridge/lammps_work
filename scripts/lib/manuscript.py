@@ -16,9 +16,11 @@ Every piece of text of a figure has a key (ms.text_items / ms.print_text):
     ax<i>.text.<j>               annotations and text boxes inside the axes
     (ax<i> = fig.axes[i]; a colorbar is an axes of its own, its label is that axes' ylabel or xlabel)
 
-In a TEXT dict: a string replaces the text; '' removes it; None, or leaving the key out, keeps
-what the library wrote (use that for text that carries a fitted number, so it follows the data).
-A legend entry set to '' is dropped with its handle (the legend is rebuilt without it).
+A cell's TEXT dict is the complete list of the figure's text, each written out as it is drawn: edit a
+string to change it, delete its line (or set it to '') to remove it, a legend entry with its handle.
+None keeps the library's wording.  Because the strings are fixed in the cell, ms.finish prints a
+"check" line when one of them carries decimal numbers (a fitted value) that differ from the ones the
+library computes now.  ms.print_text(fig) prints the dict of any figure, with its current wording.
 
 Global settings: ms.set_style(...) once at the top of the notebook (STYLE below); each ms.finish
 call can override them for one figure.
@@ -29,6 +31,7 @@ and fig_gel_volume (with load_gel_volume: the Rg and BB gel-volume curves of an 
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -97,7 +100,7 @@ def text_items(fig):
     if st is not None:
         items.append(('suptitle', st, 'suptitle'))
     for j, t in enumerate(fig.texts):
-        if t is not st:
+        if t is not st and t.get_text():
             items.append((f'fig.text.{j}', t, 'text'))
     for i, ax in enumerate(fig.axes):
         p = f'ax{i}'
@@ -114,7 +117,8 @@ def text_items(fig):
             for j, t in enumerate(leg.get_texts()):
                 items.append((f'{p}.legend.{j}', t, 'legend'))
         for j, t in enumerate(ax.texts):
-            items.append((f'{p}.text.{j}', t, 'text'))
+            if t.get_text():                      # an arrow-only annotation has no text to edit
+                items.append((f'{p}.text.{j}', t, 'text'))
     return items
 
 
@@ -156,6 +160,11 @@ def _lit(s):
 # ---------------------------------------------------------------------------------------------
 # finishing
 # ---------------------------------------------------------------------------------------------
+def _decimals(s):
+    """The decimal numbers written in a string (0.123, 6.0): what a fitted value looks like in a title or a text box."""
+    return set(re.findall(r'\d+\.\d+', s))
+
+
 def _handles(ax, leg):
     """Handles to rebuild a legend from: the plotted artists themselves when the legend lists the axes' labelled
     artists in order (so an errorbar keeps its marker and bars), else the legend's own proxy handles (the
@@ -170,7 +179,9 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
     """Apply the cell's edits and the global settings to a drawn figure, save it and show it.
 
     name     file stem under STYLE['out_dir'] (one file per STYLE['formats'])
-    text     {key: string | '' | None} (see the module docstring; ms.print_text(fig) lists the keys)
+    text     {key: string | None}: the COMPLETE list of the figure's text.  A string is drawn as written; None keeps the
+             library's wording; a key that is NOT in the dict (a deleted line), or set to '', is removed from the figure.
+             An empty dict or None leaves all the text as drawn.  ms.print_text(fig) prints the dict of any figure
     size     (width, height) in inches
     fonts    font sizes in points for this figure: dict(suptitle=, title=, label=, tick=, legend=, text=), or
              {key: size} for one piece of text (same keys as `text`)
@@ -183,7 +194,8 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         print('nothing to finish (the figure was skipped: see the message above)')
         return None
     S = dict(STYLE, **(style or {}))
-    text, fonts = dict(text or {}), dict(fonts or {})
+    text = dict(text or {})
+    fonts = {k: v for k, v in (fonts or {}).items() if v is not None}     # None = the global setting
     kinds = ('suptitle', 'title', 'label', 'tick', 'legend', 'text')
     if size is not None:
         fig.set_size_inches(*size)
@@ -205,17 +217,28 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         ax.legend(handles, labels, **kw)
 
     src_handles = {i: _handles(ax, ax.get_legend()) for i, ax in enumerate(fig.axes) if ax.get_legend() is not None}   # before the labels are edited
+    leg_fs0 = {(i, j): t.get_fontsize() for i, ax in enumerate(fig.axes) if ax.get_legend() is not None
+               for j, t in enumerate(ax.get_legend().get_texts())}        # legend font sizes as the library drew them
     items = text_items(fig)
     known = {k for k, _, _ in items}
     unknown = [k for k in list(text) + [k for k in fonts if k not in kinds] if k not in known]
     if unknown:
         print(f'note: no such text in this figure: {unknown}  (ms.print_text(fig) lists the keys)')
+    strict = bool(text)                    # a TEXT dict lists everything: what it leaves out is removed
+    gone, stale = [], []
     for key, art, kind in items:
-        if key in text and text[key] is not None:
+        lib = art.get_text()
+        if strict and key not in text:
+            text[key] = ''                     # (the legend rebuild below reads this)
+            gone.append(key)
+        if text.get(key) is not None:
+            a, b = _decimals(text[key]), _decimals(lib)
+            if (a - b) and (b - a):            # the cell's wording carries numbers the figure no longer computes
+                stale.append((key, lib))
             art.set_text(text[key])
         if kind == 'suptitle' and not S['suptitle']:
             art.set_text('')
-        if kind == 'title' and not S['panel_titles'] and key not in text:
+        if kind == 'title' and not S['panel_titles']:
             art.set_text('')
         fs = fonts.get(key, fonts.get(kind, S.get(f'size_{kind}')))
         art.set_fontsize(fs if fs is not None else art.get_fontsize() * S['font_scale'])
@@ -240,6 +263,15 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         if S['font_family']:
             for t in new.get_texts():
                 t.set_fontfamily(S['font_family'])
+
+    # ---- a legend whose text changed size is placed again where it covers the least data, unless the library anchored
+    #      it (bbox_to_anchor) or the cell's LEGENDS placed it ----
+    for i, ax in enumerate(fig.axes):
+        leg = ax.get_legend()
+        if leg is None or f'ax{i}' in (legends or {}) or leg._bbox_to_anchor is not None:
+            continue
+        if any(abs(t.get_fontsize() - leg_fs0.get((i, j), t.get_fontsize())) > 0.5 for j, t in enumerate(leg.get_texts())):
+            leg._loc = 0          # 'best'
 
     for i, ax in enumerate(fig.axes):
         fs = fonts.get('tick', S['size_tick'])
@@ -268,6 +300,11 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
         if opt:
             ax.set(**opt)
 
+    if gone:
+        print('not in TEXT, so not drawn: ' + ', '.join(gone))
+    for key, lib in stale:
+        print(f'check {key!r}: the numbers written in the cell differ from the ones the figure computes now.  Library text: {_lit(lib)}')
+
     do_save = (S['out_dir'] is not None and name is not None) if save is None else bool(save)
     if do_save and name is not None and S['out_dir'] is not None:
         out = Path(S['out_dir'])
@@ -288,25 +325,71 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
 # ---------------------------------------------------------------------------------------------
 # figures drawn here (composites the deck libraries do not have)
 # ---------------------------------------------------------------------------------------------
-def fig_displacement_evolution(comp, perm=None, lvl=None, perm_fit='drive', figsize=None):
-    """Displacement evolution and its poroelastic fit, one panel per experiment:
-      (a) the free re-swelling after the uniaxial compression hold (the level's unload): u_z/L since the plates
-          stopped against the material coordinate, dots = profiles, lines = the cos(k pi zeta) fit -> D_c;
-      (b) the permeation run: u_z/L_0 since the pressure ramp, dots = profiles, lines = the consolidation fit
-          (support face pinned, feed face free) -> D_c; dotted = the fitted steady state.  perm_fit 'unload' draws
-          the permeation run's own re-swelling instead (runs with a Phase 2c unload).
-    comp / perm: decks from cmp.load_deck.  Panel (b) is left out when no permeation deck is given or its network
-    was frozen (no displacement to fit)."""
+def _gel_cell_frame(ax, kind, pad=0.27):
+    """Dress a displacement-against-zeta panel as the cell of the stress-profile figure: feed side on the left, the gel
+    band grey between zeta = 1 (feed face) and 0 (permeate face), a blue reservoir strip on either side, the regions and
+    the two gel faces named, and the solvent's path drawn as arrows -- one across the gel for the permeation drive, one
+    into each face for the re-swelling.  Called after the curves are drawn: it adds head room for the names.
+    kind: 'permeation' | 'reswelling'."""
+    import uniaxial as uni
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi + 0.34 * (hi - lo))
+    ax.set_xlim(1.0 + pad, -pad)
+    ax.set_xticks([1.0, 0.8, 0.6, 0.4, 0.2, 0.0])
+    ax.axvspan(0.0, 1.0, **uni.GEL_SHADE)
+    ax.axvspan(1.0, 1.0 + pad, **RESERVOIR_SHADE)
+    ax.axvspan(-pad, 0.0, **RESERVOIR_SHADE)
+    tr = ax.get_xaxis_transform()
+    for x, s in ((1.0 + 0.5 * pad, 'feed\nreservoir'), (0.5, 'gel'), (-0.5 * pad, 'permeate\nreservoir')):
+        ax.text(x, 0.972, s, transform=tr, ha='center', va='top', fontsize=16, fontweight='bold', linespacing=1.0, zorder=8)
+    if kind == 'permeation':
+        faces = ((1.0, '--', 'free gel face'), (0.0, '-', 'support plate (gel pinned)'))
+    else:
+        faces = ((1.0, '--', 'free gel face (load plate withdrawn)'), (0.0, '--', 'free gel face (support plate withdrawn)'))
+    for x, ls, s in faces:
+        ax.axvline(x, color='0.15', ls=ls, lw=1.6, zorder=4)
+        out = 1 if x > 0.5 else -1                                       # the name goes on the reservoir side (axis inverted: feed left)
+        ax.annotate(s, (x, 0.36), xycoords=tr, xytext=(-7 * out, 0), textcoords='offset points', rotation=90,
+                    ha='right' if out > 0 else 'left', va='center', fontsize=13, color='0.15', zorder=8)
+    col = SPECIES_COLORS['s']
+    arrow = dict(arrowstyle='-|>', color=col, lw=2.6, mutation_scale=24, shrinkA=0, shrinkB=0)
+    y = 0.80
+    if kind == 'permeation':
+        ax.annotate('', (-0.62 * pad, y), (1.0 + 0.62 * pad, y), xycoords=tr, textcoords=tr, arrowprops=arrow, zorder=7)
+        word = 'solvent flow'
+    else:
+        ax.annotate('', (0.80, y), (1.0 + 0.62 * pad, y), xycoords=tr, textcoords=tr, arrowprops=arrow, zorder=7)
+        ax.annotate('', (0.20, y), (-0.62 * pad, y), xycoords=tr, textcoords=tr, arrowprops=arrow, zorder=7)
+        word = 'solvent enters at both faces'
+    ax.text(0.5, y, word, transform=tr, ha='center', va='center', fontsize=14, color=col, zorder=8,
+            bbox=dict(boxstyle='round,pad=0.25', fc='white', ec='none', alpha=0.9) if kind == 'permeation' else None)
+
+
+def fig_displacement_evolution(comp=None, perm=None, lvl=None, perm_fit='drive', panels=('compression', 'permeation'),
+                               perm_snaps=16, figsize=None):
+    """Displacement evolution and its poroelastic fit, one panel per experiment, each drawn as the cell of the
+    stress-profile figure (feed reservoir | gel | permeate reservoir, feed on the left; _gel_cell_frame):
+      'compression'  the free re-swelling after the uniaxial compression hold (the level's unload): u_z/L since the
+                     plates stopped against the material coordinate, dots = profiles, lines = the cos(k pi zeta) fit -> D_c;
+      'permeation'   the permeation run: u_z/L_0 since the pressure ramp, dots = profiles, lines = the consolidation fit
+                     (support face pinned, feed face free) -> D_c; dotted = the fitted steady state.  perm_fit 'unload'
+                     draws the permeation run's own re-swelling instead (runs with a Phase 2c unload).  perm_snaps of the
+                     fitted snapshots are drawn, at equal steps of the fitted profile's change (uni._perm_fig_snaps; 0 = all).
+                     When the measured drag on the network (support force) overshoots its steady value the title says so.
+    comp / perm: decks from cmp.load_deck.  panels picks which are drawn; a panel whose deck is missing, or whose
+    network was frozen (no displacement to fit), is left out."""
     import numpy as np
     from matplotlib.colors import Normalize
+    from matplotlib.lines import Line2D
     import uniaxial as uni
 
-    cfg, levels = comp['cfg'], comp['levels']
-    pick = [L for L in levels if str(L['lvl']) == str(lvl)] if lvl is not None else [L for L in levels if (L.get('unload') or {}).get('prof')]
-    L = (pick or levels)[0]
-    Pf = (L.get('unload') or {}).get('prof')
-    F = None
-    if perm is not None:
+    Pf = F = None
+    if comp is not None and 'compression' in panels:
+        cfg, levels = comp['cfg'], comp['levels']
+        pick = [L for L in levels if str(L['lvl']) == str(lvl)] if lvl is not None else [L for L in levels if (L.get('unload') or {}).get('prof')]
+        L = (pick or levels)[0]
+        Pf = (L.get('unload') or {}).get('prof')
+    if perm is not None and 'permeation' in panels:
         P = perm['P']
         F = (P.get('unload') or {}).get('Dc') if perm_fit == 'unload' else P.get('Dc')
         if F is None:
@@ -315,37 +398,58 @@ def fig_displacement_evolution(comp, perm=None, lvl=None, perm_fit='drive', figs
         print('displacement-evolution figure skipped (no re-swelling profiles and no permeation fit)')
         return None
     n = int(Pf is not None) + int(F is not None)
-    fig, axes = plt.subplots(1, n, figsize=figsize or (9.0 * n + 1.0, 6.8), squeeze=False, constrained_layout=True)
+    fig, axes = plt.subplots(1, n, figsize=figsize or (11.0 * n + 1.0, 7.4), squeeze=False, constrained_layout=True)
     axes = list(axes[0])
+    tr_of = lambda ax: ax.get_xaxis_transform()
+    proxies = [Line2D([0], [0], ls='', marker='o', color='0.35', ms=5, alpha=0.6, label='MD profiles'),
+               Line2D([0], [0], color='0.35', lw=1.8, label='poroelastic fit')]
     k = 0
     if Pf is not None:
         ax = axes[k]
-        norm, cmap = uni._reswelling_profiles_panel(cfg, ax, Pf, letter='(a)' if n > 1 else '', primary=False)
+        norm, cmap = uni._reswelling_profiles_panel(cfg, ax, Pf, letter='', primary=False)
+        ax.set_title(('(a) ' if n > 1 else '') + rf"re-swelling after uniaxial compression:  $D_c={uni.sig(Pf['Dc'])}\ \sigma^2/\tau$, "
+                     rf"$R^2={uni.sig(Pf['R2'])}$  (first {Pf['n_tau1_fit']:.1f} $\tau_1$)", fontsize=15)
+        ax.set(xlabel=r'material coordinate across the gel,  $\zeta$', ylabel=r'$u_z/L$' + '\n' + r'($+$ = toward the feed side)')
+        _gel_cell_frame(ax, 'reswelling')
+        ax.legend(handles=proxies, loc='lower left', bbox_to_anchor=(0.97, 0.03), bbox_transform=tr_of(ax), fontsize=13,
+                  framealpha=0.95, borderaxespad=0.0)
         sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
         sm.set_array([])
         fig.colorbar(sm, ax=ax, fraction=0.035, pad=0.02).set_label('time step')
         k += 1
     if F is not None:
         ax = axes[k]
+        unl = perm_fit == 'unload'
         zff = np.linspace(0.0, 1.0, 400)
         norm = Normalize(vmin=F['ts'][F['early'][0]], vmax=F['ts'][F['early'][-1]])
         cmap = plt.cm.viridis
-        for i in F['early']:
+        for i in uni._perm_fig_snaps(F, perm_snaps):
             c = cmap(norm(F['ts'][i]))
             ax.plot(F['zl'][i], F['yl'][i], 'o', color=c, ms=2.5, alpha=0.4)
             ax.plot(zff, F['u_model'](zff, F['t_lj'][i]), '-', color=c, lw=1.6)
-        ax.plot(zff, F['u_inf'](zff), 'k:', lw=1.8, label=r'steady state ($t\to\infty$, fitted modes)')
-        ax.set(xlabel=r'$\zeta$ (material coordinate; 0 = support face, 1 = feed face)',
-               ylabel=r'$(u_z-u_0)/L_0$' if F.get('rigid') == 'contact' else r'$u_z/L_0$')
-        ax.set_title(('(b) ' if n > 1 else '') + rf"permeation, {'re-swelling' if perm_fit == 'unload' else 'consolidation'} profiles: "
-                     rf"$D_c={uni.sig(F['Dc'])}$, $R^2={uni.sig(F['R2'])}$, {F['n_modes']} modes", fontsize=13)
+        ax.plot(zff, F['u_inf'](zff), 'k:', lw=2.2)
+        contact = F.get('rigid') == 'contact'
+        ax.set(xlabel=r'material coordinate across the gel,  $\zeta$',
+               ylabel=(r'$(u_z-u_0)/L_0$' if contact else r'$u_z/L_0$') + '\n' + r'($-$ = toward the permeate side)')
+        # the drag on the network the fit was driven with, over its steady value: > 1 = the gel was over-compressed on the way
+        fz = F.get('forcing') or {}
+        peak = float(np.max(np.cumsum(fz['wj']))) if fz.get('forcing') == 'support' and len(fz.get('wj', [])) else np.nan
+        note = ''
+        if not unl and np.isfinite(peak) and peak > 1.15:
+            note = ('\n' + rf"gel over-compressed in the transient (drag on the network peaks at {peak:.1f}$\times$ its steady value); "
+                    + '\n' + r"the fit is driven by the measured drag, so $D_c$ is not affected")
+        ax.set_title(('(b) ' if n > 1 else '') + rf"permeation, {'re-swelling' if unl else 'drive'}:  $D_c={uni.sig(F['Dc'])}\ \sigma^2/\tau$"
+                     + (rf" [{uni.sig(F['Dc_lo'])}, {uni.sig(F['Dc_hi'])}]" if F.get('Dc_var') else '')
+                     + rf", $R^2={uni.sig(F['R2'])}$" + note, fontsize=15)
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=10, loc='best')
+        _gel_cell_frame(ax, 'reswelling' if unl else 'permeation')
+        ax.legend(handles=proxies + [Line2D([0], [0], color='k', ls=':', lw=2.2, label=r'steady state of the fit ($t\to\infty$)')],
+                  loc='lower right', bbox_to_anchor=(0.03, 0.03), bbox_transform=tr_of(ax), fontsize=13, framealpha=0.95, borderaxespad=0.0)
         sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
         sm.set_array([])
         fig.colorbar(sm, ax=ax, fraction=0.035, pad=0.02).set_label('time step')
-    fig.suptitle('Displacement evolution and the poroelastic fit: re-swelling after uniaxial compression'
-                 + (' and permeation' if F is not None else ''), fontsize=13, fontweight='bold')
+    what = [w for w, on in (('re-swelling after uniaxial compression', Pf is not None), ('permeation', F is not None)) if on]
+    fig.suptitle('Displacement evolution and the poroelastic fit: ' + ' and '.join(what), fontsize=13, fontweight='bold')
     return fig
 
 

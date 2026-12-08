@@ -223,7 +223,7 @@ class Config:
     # ---- permeation: D_c and M from the polymer displacement (2026-09-28) ----------
     PERM_GAP: float = 1.0                 # sigma: the pinned polymer face z^P = z_support + PERM_GAP (the plate-bead
                                           # exclusion; the compression fit's plate gap is the same ~1 sigma).  zeta = (z - z^P)/L_0
-    PERM_FORCING: str = 'support'         # the load history driving the consolidation model.  'support' (2026-11-24, default) =
+    PERM_FORCING: str = 'support'         # the drag history driving the consolidation model.  'support' (2026-11-24, default) =
                                           # the polymer-support pair force / A (support_force, pf cadence, smoothed over
                                           # PERM_FORCING_SMOOTH samples): the network stress at the pinned face, i.e. the
                                           # boundary condition of the model itself, whatever the pistons and the gap did
@@ -250,7 +250,7 @@ class Config:
                                           # 'theory' = A_k = 2 e_0/(k pi)^2, the linear solution: two parameters (e_0, D_c),
                                           # _PERM_TRACE_MODES modes.  Whichever is primary, the other is fitted as a variant
     PERM_DC_VARIANTS: bool = True         # refit D_c three more ways (other amplitude model; first / second half of the
-                                          # snapshots after the load arrives) -> F['Dc_var'], F['Dc_lo'], F['Dc_hi']: the
+                                          # snapshots after the drag arrives) -> F['Dc_var'], F['Dc_lo'], F['Dc_hi']: the
                                           # spread is the profile D_c's interval in perm_reconcile
     PERM_TRACE_FIT: bool = False          # 2026-11-24: the bounding-box thickness-trace fit (second D_c, 'trace' M).  Off: the
                                           # bounding box follows the outermost beads, and on a gel with a fringe its change is
@@ -258,6 +258,10 @@ class Config:
                                           # gel; fit D_c 4.2 +/- 1e7)
     PERM_SKIN_TEST: bool = True           # 2026-11-24: fig_perm_Dc panel (d), perm_skin_test: refit with a skin resistance at the
                                           # support (excess equivalent thickness ell) -> does a skin lower D_c?  ~15 s
+    PERM_DC_FIG_SNAPS: int = 16           # 2026-12-07: snapshots DRAWN in fig_perm_Dc (a), (b); 0 = all.  The fit uses every
+                                          # snapshot either way.  Drawn evenly in time the curves pile up where nothing
+                                          # moves (before the drag arrives, in the steady window), so they are picked at
+                                          # equal steps of the fitted profile's path length (_perm_fig_snaps)
     PERM_SKIN_TOL: float = 0.25           # ell interval = where the residual stays within this fraction of its minimum.  The
                                           # residual is systematic misfit (non-linear steady profile), correlated over ~10
                                           # snapshots, so ~10-20 independent pieces: an F-test at 95 % allows 20-40 %
@@ -7959,12 +7963,12 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
         try:
             d_, _, r_, *_ = _fit(other, early, scan=31)
             Dc_var[f'{other} amplitudes'] = dict(Dc=d_, R2=r_)
-            t_load = fz.get('step_land', fz['t0'])                   # the load arrives: landing (support forcing) or ramp start
+            t_load = fz.get('step_land', fz['t0'])                   # the drag reaches the support: landing (support forcing) or ramp start
             live = early[ts[early] > t_load]
             if len(live) >= 8:
                 h = len(live) // 2
-                for nm_, sel in (('first half after the load arrives', np.concatenate([early[ts[early] <= t_load], live[:h]])),
-                                 ('second half after the load arrives', live[h:])):
+                for nm_, sel in (('first half after the drag reaches the support', np.concatenate([early[ts[early] <= t_load], live[:h]])),
+                                 ('second half after the drag reaches the support', live[h:])):
                     d_, _, r_, *_ = _fit(amps_mode, sel, scan=31)
                     Dc_var[nm_ + f' (steps {int(ts[sel[0]])}-{int(ts[sel[-1]])})'] = dict(Dc=d_, R2=r_)
         except (np.linalg.LinAlgError, ValueError) as e:
@@ -8067,7 +8071,7 @@ def perm_skin_test(cfg, F, ells=None, y_override=None, amps='theory'):
     the plane where the network stress equals the support load a distance ell BELOW the pinned plane:
         ell = kappa_bulk x (resistance of the skin) - (its real thickness) = the skin's EXCESS equivalent thickness.
     The model is then the linear consolidation solution (amplitudes 2 e_0/(k pi)^2, one scale) on a slab of length
-    L_0 + ell, driven by the same load history, read between zeta = 0 and 1 of the gel and referred to the pinned
+    L_0 + ell, driven by the same drag history, read between zeta = 0 and 1 of the gel and referred to the pinned
     plane.  For each ell the scale and D_c are fitted to the same data as the profile fit:
       * ell = 0 is the 'theory amplitudes' variant of fit_perm_Dc (no skin);
       * a skin shows as a residual that FALLS for ell > 0, with the minimum at the skin's excess thickness, and the
@@ -8970,6 +8974,23 @@ def fig_perm_frozen(cfg, R, P):
     return _save(fig, cfg, 'perm_frozen_network_flux')
 
 
+def _perm_fig_snaps(F, n):
+    """Indices of the n snapshots of a permeation D_c fit to draw: equal steps of the path length of the fitted
+    profile, s(t) = sum of the rms-over-zeta change of u_model between consecutive snapshots.  The model is used
+    because the data's own path length grows with its noise while nothing moves; an overshoot counts both ways.
+    First and last fitted snapshots are always kept."""
+    idx = np.asarray(F['early'])
+    if not n or n >= len(idx) or len(idx) < 3:
+        return idx
+    zz = np.linspace(0.0, 1.0, 41)
+    U = np.array([np.ravel(F['u_model'](zz, F['t_lj'][i])) for i in idx])
+    s = np.concatenate([[0.0], np.cumsum(np.sqrt(np.mean(np.diff(U, axis=0) ** 2, axis=1)))])
+    if not np.isfinite(s[-1]) or s[-1] <= 0:
+        return idx[np.unique(np.round(np.linspace(0, len(idx) - 1, n)).astype(int))]
+    pick = [int(np.argmin(np.abs(s - v))) for v in np.linspace(0.0, s[-1], n)]
+    return idx[np.unique(pick)]
+
+
 def fig_perm_Dc_unload(cfg, R, P):
     """(2026-11-07) the re-swelling after the dP ramp-down, drawn by fig_perm_Dc with the unload fit."""
     U = P.get('unload')
@@ -9004,10 +9025,12 @@ def fig_perm_Dc(cfg, R, P, F=None):
     axleg.axis('off')
     norm = Normalize(vmin=F['ts'][F['early'][0]], vmax=F['ts'][F['early'][-1]])
     cmap = plt.cm.viridis
-    for i in F['early']:
+    shown = _perm_fig_snaps(F, cfg.PERM_DC_FIG_SNAPS)
+    thin = len(shown) < len(F['early'])
+    for i in shown:
         c = cmap(norm(F['ts'][i]))
-        axl.plot(F['zl'][i], F['yl'][i], 'o-', color=c, ms=4, alpha=0.6)
-        axr.plot(F['zl'][i], F['yl'][i], 'o', color=c, ms=4, alpha=0.35)
+        axl.plot(F['zl'][i], F['yl'][i], 'o-', color=c, ms=5 if thin else 4, lw=2.0 if thin else 1.5, alpha=0.9 if thin else 0.6)
+        axr.plot(F['zl'][i], F['yl'][i], 'o', color=c, ms=5 if thin else 4, alpha=0.6 if thin else 0.35)
         axr.plot(zff, F['u_model'](zff, F['t_lj'][i]), '-', color=c, lw=2.0)
     u_end = float(F['u_inf'](1.0)[0])
     contact = F['rigid'] == 'contact'
@@ -9029,14 +9052,15 @@ def fig_perm_Dc(cfg, R, P, F=None):
         ax.set(xlabel=(xlab if ax is axl else flip_hint(R, r'$\zeta$')), ylabel=ylab, xlim=_zlim(R))   # definition left, flip hint right (the full label overlapped)
         ax.grid(alpha=0.3)
     axleg.legend(*axl.get_legend_handles_labels(), loc='center', ncol=2, fontsize=_F8_LEG, frameon=True, handlelength=1.8)
-    axl.set_title(r'(a) ' + ylab + (', re-swelling snapshots' if unl else ', drive snapshots'), fontsize=_F8_TITLE)
+    axl.set_title(r'(a) ' + ylab + (', re-swelling snapshots' if unl else ', drive snapshots')
+                  + (f" ({len(shown)} of {len(F['early'])} drawn)" if thin else ''), fontsize=_F8_TITLE)
     axr.set_title(rf"(b) fit: $D_c={sig(F['Dc'])}\ \sigma^2/\tau$"
                   + (rf" [{sig(F['Dc_lo'])}, {sig(F['Dc_hi'])}]" if F.get('Dc_var') else '')
                   + rf", $R^2={sig(F['R2'])}$, {F['n_modes']} modes", fontsize=_F8_TITLE)
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])
     fig.colorbar(sm, ax=[axl, axr], fraction=0.015, pad=0.02).set_label('time step')
-    # ---- (c) displacement of the top of the fit domain vs time, and the load history that drives the model ----
+    # ---- (c) displacement of the top of the fit domain vs time, and the drag history that drives the model ----
     fz = F['forcing']
     T = F.get('trace')
     if T is not None:                                          # bounding-box thickness trace (PERM_TRACE_FIT)
@@ -9070,17 +9094,17 @@ def fig_perm_Dc(cfg, R, P, F=None):
     axf = axt.twinx()
     hist = np.cumsum(fz['wj'])
     axf.plot(fz['t0'] + fz['tj'] / cfg.dt_lj, hist, '-', color=WONG['vermillion'], lw=2.0, alpha=0.85,
-             label={'support': r'load driving the fit: support force$/A$ over its steady value',
-                    'measured': r'load driving the fit: reservoir $\Delta P$ over its steady value'}.get(
-                        fz.get('forcing'), rf'load driving the fit: applied $\Delta P$ {ramp_lbl}, over its full value'))
+             label={'support': r'drag on the network driving the fit: support force$/A$ over its steady value',
+                    'measured': r'forcing of the fit: reservoir $\Delta P$ over its steady value'}.get(
+                        fz.get('forcing'), rf'forcing of the fit: applied $\Delta P$ {ramp_lbl}, over its full value'))
     if fz.get('forcing') in ('support', 'measured') and 'dp' in fz and not unl:
         m = fz['steps'] >= fz['t0']
         axf.plot(fz['steps'][m], fz['dp'][m] / fz.get('dp_applied_full', np.nanmax(fz['dp'])), '--', color='0.3', lw=2.0,
                  label=r'applied $\Delta P$ over its full value')
-    axf.set_ylabel('load / steady load', color=WONG['vermillion'])
+    axf.set_ylabel('drag / steady drag', color=WONG['vermillion'])
     axf.tick_params(axis='y', colors=WONG['vermillion'])
     axf.set_ylim(bottom=min(0.0, float(np.min(hist))) - 0.05)
-    axt.set_title(r'(c) displacement at two depths vs the fit; load history (right axis)', fontsize=_F8_TITLE)
+    axt.set_title(r'(c) displacement at two depths vs the fit; drag history (right axis)', fontsize=_F8_TITLE)
     axt.grid(alpha=0.3)
     h1, l1 = axt.get_legend_handles_labels()
     h2, l2 = axf.get_legend_handles_labels()
