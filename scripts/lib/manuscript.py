@@ -572,6 +572,182 @@ def fig_stress_profiles(deck, lvl=None, phases=('hold',), comp='zz', n_curves=No
 
 
 # ---------------------------------------------------------------------------------------------
+# thermodynamic pressure across the permeating membrane, with the drop the moduli of the other decks predict
+# ---------------------------------------------------------------------------------------------
+GUIDE_COLORS = dict(shear='#CC79A7', iso='#E69F00', total='#009E73')     # Okabe-Ito reddish purple / orange / bluish green
+
+
+def moduli(decks, g_record=None, g_key='net', verbose=True):
+    """G, M and K of the gel, each from its own run with a 95 % interval, and the two predictions they give for the
+    fall of the thermodynamic pressure across a membrane under uniaxial strain, dP_th / dP_ext:
+        shear route      (4/3) G / M      G: the shear record (shear.save_G_record; g_record, else the newest,
+                                          simple_shear/G_record_latest.json), network sigma'_xz / gamma, lowest strain
+        isotropic route  1 - K / M        K: iso.K_small_fit of decks['iso_sweep'] (the K line of its stress-strain figure)
+    with M = uni.M_small_fit of decks['sweep'] (the M line of its stress-strain figure) in both.  The two are the same
+    number when M = K + 4G/3.  G, M and K come from three separate runs, so relative half-widths add in quadrature:
+        half[(4/3)G/M] = (4/3)(G/M) sqrt((h_G/G)^2 + (h_M/M)^2),      half[1 - K/M] = (K/M) sqrt((h_K/K)^2 + (h_M/M)^2).
+    Neither uses the permeation run.  Both share M, so they are not independent of each other: an error in M moves
+    them in opposite directions.  1 - K/M is the difference of two near-equal numbers and is the less precise.
+    Returns dict(G, M, K = dict(v, lo, hi, half, src), shear, iso = dict(r, half, lo, hi), closure) -- entries missing
+    when a deck or the record is."""
+    import json
+    import numpy as np
+    from pathlib import Path
+    import uniaxial as uni
+    import isotropic as iso
+    out = {}
+    sw, io_ = decks.get('sweep'), decks.get('iso_sweep')
+    if sw is not None:
+        F = uni.M_small_fit(sw['cfg'], sw['levels'])
+        out['M'] = dict(v=F['M'], lo=F['lo'], hi=F['hi'], half=F['half'], fit=F, dataname=sw['cfg'].DATANAME,
+                        src=f"{sw['cfg'].RUN_ID}, first {F['n']} levels, strain {F['e_lo']:.3f}-{F['e_hi']:.3f}")
+    if io_ is not None:
+        F = iso.K_small_fit(io_['cfg'], io_['R'], io_['levels'])
+        out['K'] = dict(v=F['K'], lo=F['lo'], hi=F['hi'], half=F['half'], fit=F, dataname=io_['cfg'].DATANAME,
+                        src=f"{io_['cfg'].RUN_ID}, {F['n']} points, eps_vol {F['e_lo']:.3f}-{F['e_hi']:.3f}")
+    base = next((d['cfg'].base_dir for d in decks.values() if hasattr(d.get('cfg'), 'base_dir')), None)
+    p = Path(g_record) if g_record else (Path(base) / 'raw_data' / 'simple_shear' / 'G_record_latest.json' if base else None)
+    if p is not None and p.exists():
+        rec = json.loads(p.read_text())
+        rows = sorted((r for r in rec.get('levels', []) if r.get('G_' + g_key) is not None), key=lambda r: r['gamma'])
+        if rows:
+            r = rows[0]
+            G = float(r['G_' + g_key])
+            lo, hi = float(r[f'G_{g_key}_lo']), float(r[f'G_{g_key}_hi'])
+            out['G'] = dict(v=G, lo=lo, hi=hi, half=max(G - lo, hi - G), dataname=rec.get('dataname'), path=str(p),
+                            src=f"{rec.get('run_id', '?')}, gamma {r['gamma']:.3f}")
+    M = out.get('M')
+    if M and 'G' in out:
+        G = out['G']
+        r = 4.0 * G['v'] / (3.0 * M['v'])
+        h = r * float(np.hypot(G['half'] / G['v'], M['half'] / M['v']))
+        out['shear'] = dict(r=r, half=h, lo=r - h, hi=r + h)
+    if M and 'K' in out:
+        K = out['K']
+        r = 1.0 - K['v'] / M['v']
+        h = (K['v'] / M['v']) * float(np.hypot(K['half'] / K['v'], M['half'] / M['v']))
+        out['iso'] = dict(r=r, half=h, lo=r - h, hi=r + h)
+    if M and 'G' in out and 'K' in out:
+        res = M['v'] - out['K']['v'] - 4.0 * out['G']['v'] / 3.0
+        h = float(np.sqrt(M['half'] ** 2 + out['K']['half'] ** 2 + (16.0 / 9.0) * out['G']['half'] ** 2))
+        out['closure'] = dict(res=res, half=h, ok=bool(abs(res) <= h))
+    if verbose:
+        for k, name in (('G', 'G (shear deck)'), ('M', 'M (uniaxial sweep)'), ('K', 'K (isotropic sweep)')):
+            if k in out:
+                q = out[k]
+                f = q.get('fit')
+                print(f"{name:20s} = {q['v']:.4f} [{q['lo']:.4f}, {q['hi']:.4f}]   {q['src']}"
+                      + (f";  measurement half-width {f['half_meas']:.4f} x {f['scale']:.1f} (points not collinear within their intervals)"
+                         if f and f['scale'] > 1 else ''))
+            else:
+                print(f'{name:20s}   not available')
+        for k, name in (('shear', '(4/3) G/M'), ('iso', '1 - K/M')):
+            if k in out:
+                print(f"dP_th/dP_ext = {name:10s} = {out[k]['r']:.3f} ± {out[k]['half']:.3f}")
+        if 'closure' in out:
+            c = out['closure']
+            print(f"closure  M - K - 4G/3 = {c['res']:+.4f} ± {c['half']:.4f}   ({'consistent' if c['ok'] else 'DIFFERENT'})")
+        names = {out[k]['dataname'] for k in ('G', 'M', 'K') if k in out and out[k].get('dataname')}
+        if len(names) > 1:
+            print('NOTE: the three moduli are not all from one data file:')
+            for k in ('G', 'M', 'K'):
+                if k in out:
+                    print(f"  {k}: {out[k]['dataname']}")
+    return out
+
+
+def fig_thermo_pressure(deck, moduli=None, partials='zz', n_curves=None, figsize=None):
+    """Thermodynamic pressure P_th = -tr(sigma)/3 and total normal stress sigma^t_zz across the permeation cell, drawn
+    as the cell of fig_stress_profiles (feed side on the left).  Every curve has the back pressure removed and is
+    divided by the applied pressure drop (uni.partial_norm), so the feed reservoir reads 1 and the permeate 0.
+
+    P_th and sigma^t_zz   steady means over the run's plateau snapshots with their 95 % bands
+    partials              the solvent and polymer partials of `partials` ('zz' | 'tr'), translucent: the evolution
+                          over the drive (n_curves profiles, None = the deck Config's), the last one a little stronger
+    moduli                ms.moduli(DECKS): one straight guide per route from 1 at the feed face down to
+                          1 - dP_th/dP_ext at the support, with the band of its 95 % interval"""
+    import numpy as np
+    from matplotlib.lines import Line2D
+    import uniaxial as uni
+
+    cfg, R, L = deck['cfg'], deck['R'], deck['P']
+    Nt, Nz = uni.partial_norm(cfg, R, L, 'tr'), uni.partial_norm(cfg, R, L, 'zz')
+    if Nt is None or Nz is None:
+        print('thermodynamic-pressure figure skipped (sigma_xx / sigma_yy profiles or the applied pressure drop missing)')
+        return None
+    Np = Nz if partials == 'zz' else Nt
+    ecfg = cfg if n_curves is None else type('C', (), dict(n_curves=int(n_curves)))()        # post_halt reads only n_curves
+    fig, ax = plt.subplots(figsize=figsize or (13.0, 7.2), constrained_layout=True)
+    zx = uni.zn(R, R['z'])
+    t_end = float(np.asarray(L['ts'])[-1])
+    wz = L.get('wetz') or {}
+    z_feed = wz['feed_at'](t_end) if callable(wz.get('feed_at')) else R.get('z_feed', np.nan)
+    z_perm = wz['perm_at'](t_end) if callable(wz.get('perm_at')) else R.get('z_perm', np.nan)
+    xb = {nm: float(uni.zn(R, z)) for nm, z in (('feed', z_feed), ('supp', R['z_support']), ('perm', z_perm))}
+    x_gel = sorted(float(uni.zn(R, z)) for z in (L['z_mem_lo'], L['z_mem_hi']))
+    left_is_feed = xb['feed'] < xb['perm']
+    g_feed, g_perm = (x_gel[0], x_gel[1]) if left_is_feed else (x_gel[1], x_gel[0])
+    ax.axvspan(*x_gel, **uni.GEL_SHADE)
+    ax.axvspan(*sorted((xb['feed'], g_feed)), **RESERVOIR_SHADE)
+    ax.axvspan(*sorted((g_perm, xb['perm'])), **RESERVOIR_SHADE)
+    for nm, ls in (('feed', ':'), ('perm', ':'), ('supp', '-')):
+        ax.axvline(xb[nm], color='0.15', ls=ls, lw=1.6, zorder=4)
+    for y in (0.0, 1.0):
+        ax.axhline(y, color='k', lw=0.8, alpha=0.5, zorder=1)
+    # ---- partials: translucent evolution ----
+    for key in ('s', 'p'):
+        ts, ev = uni.post_halt(ecfg, L, L['ts'], Np[key])
+        m = len(ts)
+        for i in range(m):
+            last = i == m - 1
+            ax.plot(zx, ev[i], '-', color=SPECIES_COLORS[key], lw=2.2 if last else 1.1, alpha=0.50 if last else 0.12 + 0.18 * i / max(m - 1, 1),
+                    zorder=3)
+    # ---- the two totals: steady mean and band ----
+    for N, col, lw, zo in ((Nz, GUIDE_COLORS['total'], 2.6, 6), (Nt, SPECIES_COLORS['t'], 3.2, 7)):
+        mu, lo, hi = uni.mean_ci(N['t'][L['plat']], cfg.ci_level)
+        ax.fill_between(zx, lo, hi, color=col, alpha=0.22, lw=0, zorder=zo - 1)
+        ax.plot(zx, mu, '-', color=col, lw=lw, zorder=zo)
+    # ---- guides: 1 at the feed face -> 1 - dP_th/dP_ext at the support, with the band of the interval ----
+    guides = []
+    for key, ls, lab in (('shear', '-.', r'$\frac{4}{3}\frac{G}{M}$'), ('iso', '--', r'$1-\frac{K}{M}$')):
+        q = (moduli or {}).get(key)
+        if q is None:
+            continue
+        col = GUIDE_COLORS[key]
+        xs = [g_feed, g_perm]
+        ax.fill_between(xs, [1.0, 1.0 - q['hi']], [1.0, 1.0 - q['lo']], color=col, alpha=0.20, lw=0, zorder=4)
+        ax.plot(xs, [1.0, 1.0 - q['r']], ls, color=col, lw=2.6, zorder=9 if key == 'shear' else 8)
+        guides.append(Line2D([0], [0], color=col, ls=ls, lw=2.6,
+                             label=lab[:-1] + rf"={q['r']:.2f}\pm{q['half']:.2f}$  ({'shear' if key == 'shear' else 'isotropic'})"))
+    pad = 0.02
+    lo, hi = min(xb['feed'], xb['perm']) - pad, max(xb['feed'], xb['perm']) + pad
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(-0.62, 1.42)
+    ax.set_yticks([0.0, 0.25, 0.5, 0.75, 1.0])
+    tr = ax.get_xaxis_transform()
+    for x, s in ((0.5 * (xb['feed'] + g_feed), 'feed\nreservoir'), (0.5 * sum(x_gel), 'gel'), (0.5 * (g_perm + xb['perm']), 'permeate\nreservoir')):
+        ax.text(x, 0.965, s, transform=tr, ha='center', va='top', fontsize=19, fontweight='bold', linespacing=1.0, zorder=9)
+    for nm, s in (('feed', 'feed piston'), ('supp', 'support plate'), ('perm', 'permeate piston')):
+        right = (xb[nm] > 0.5 * (lo + hi)) if nm != 'supp' else left_is_feed
+        ax.annotate(s, (xb[nm], 0.52), xycoords=tr, xytext=(7 if right else -7, 0), textcoords='offset points', rotation=90,
+                    ha='left' if right else 'right', va='center', fontsize=15, color='0.15', zorder=9)
+    ax.set_xlabel(r'position across the cell,  $1-z/L_z$' if uni._flipped(R) else r'position across the cell,  $z/L_z$')
+    ax.set_ylabel(r'$(P-P_{\rm perm})/\Delta P_{\rm ext}$')
+    ax.grid(alpha=0.3)
+    ax.set_title(rf"permeation drive, $\Delta P_{{\rm ext}}={uni.sig(Nt['dP'])}$", fontsize=20)
+    sub = 'zz' if partials == 'zz' else 'th'
+    handles = [Line2D([0], [0], color=SPECIES_COLORS['t'], lw=3.2, label=r'thermodynamic pressure  $P_{th}$'),
+               Line2D([0], [0], color=GUIDE_COLORS['total'], lw=2.6, label=r'total stress  $\sigma^t_{zz}$'),
+               Line2D([0], [0], color=SPECIES_COLORS['s'], lw=2.2, alpha=0.5, label=(r'solvent  $\sigma_{s,zz}$' if sub == 'zz' else r'solvent  $P_{th,s}$')),
+               Line2D([0], [0], color=SPECIES_COLORS['p'], lw=2.2, alpha=0.5, label=(r'polymer  $\sigma_{p,zz}$' if sub == 'zz' else r'polymer  $P_{th,p}$'))]
+    ax.legend(handles=handles + guides, loc='lower center', bbox_to_anchor=(0.5 * sum(x_gel), 0.035), bbox_transform=tr,
+              ncol=2, fontsize=14, framealpha=0.95, borderaxespad=0.0)
+    fig.suptitle(f'Thermodynamic pressure and total stress across the permeation cell  |  {cfg.sim_name}', fontsize=13, fontweight='bold')
+    return fig
+
+
+
+# ---------------------------------------------------------------------------------------------
 # gel volume over an equilibration run (slab_with_support deck): the postprocessing script's Rg and BB curves
 # ---------------------------------------------------------------------------------------------
 EQ_LOCAL = '../../flow_data_local/raw_data/chain_length'      # where the equilibration runs are synced (scripts/ relative)

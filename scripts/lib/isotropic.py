@@ -155,6 +155,8 @@ class Config(uni.Config):
     M_REF: object = None                  # longitudinal modulus M of the SAME gel from the uniaxial notebooks: gives
                                           # G = (3/4)(M - K) and the confined D_c = (M/K) D_m.  None -> both skipped
     G_REF: object = None                  # shear modulus to compare that G with (shear or uniaxial notebook); optional
+    M_REF_CI: object = None               # (lo, hi) 95 % intervals of M_REF and G_REF (2026-12-08): M's goes into the interval
+    G_REF_CI: object = None               # of G = (3/4)(M - K) in quadrature with K's; both are drawn as error bars
     G_RECORD: object = None               # closure figure of the sweep: path of the shear record (shear.save_G_record);
                                           # None -> flow_data_local/raw_data/simple_shear/G_record_latest.json
     G_MATCH_TOL: float = 0.05             # closure: a uniaxial level is tested against the shear level nearest in strain
@@ -831,10 +833,14 @@ def load_level(cfg, R, lvl, verbose=True):
     # ---- closure with the uniaxial M ------------------------------------------------
     if cfg.M_REF is not None:
         M = float(cfg.M_REF)
+        hM = uni._ci_half(M, cfg.M_REF_CI)                       # M and K are separate runs: half-widths in quadrature
         L['G_from_MK'] = 0.75 * (M - L['K_net'])
-        L['G_from_MK_lo'], L['G_from_MK_hi'] = 0.75 * (M - L['K_net_hi']), 0.75 * (M - L['K_net_lo'])
-        say(f"  closure M = K + 4G/3 with M_REF = {M:.4f}:  G = {L['G_from_MK']:.4f} [{L['G_from_MK_lo']:.4f}, {L['G_from_MK_hi']:.4f}]"
-            + (f"   (G_REF = {float(cfg.G_REF):.4f})" if cfg.G_REF is not None else ''))
+        L['G_from_MK_lo'] = L['G_from_MK'] - 0.75 * float(np.hypot(hM, L['K_net_hi'] - L['K_net']))
+        L['G_from_MK_hi'] = L['G_from_MK'] + 0.75 * float(np.hypot(hM, L['K_net'] - L['K_net_lo']))
+        say(f"  closure M = K + 4G/3 with M_REF = {M:.4f}" + (f" [{cfg.M_REF_CI[0]:.4f}, {cfg.M_REF_CI[1]:.4f}]" if cfg.M_REF_CI is not None else '')
+            + f":  G = {L['G_from_MK']:.4f} [{L['G_from_MK_lo']:.4f}, {L['G_from_MK_hi']:.4f}]"
+            + (f"   (G_REF = {float(cfg.G_REF):.4f}" + (f" [{cfg.G_REF_CI[0]:.4f}, {cfg.G_REF_CI[1]:.4f}]" if cfg.G_REF_CI is not None else '') + ')'
+               if cfg.G_REF is not None else ''))
         if L['Dm'] is not None:
             L['Dc_from_Dm'] = L['Dm']['Dm'] * M / L['K_net']
             say(f"  confined D_c = (M/K) D_m = {L['Dc_from_Dm']:.4f}  (what a uniaxial hold of this gel would show)")
@@ -1291,6 +1297,13 @@ def fig_solvent_expelled(cfg, R, L):
           "move when the gel is compressed -- the bath check (fig_wet_pistons) is the meaningful wet-piston figure")
     return None
 
+def _ref_err(v, ci):
+    """yerr of a typed reference modulus from its (lo, hi) interval; None when no interval is given."""
+    if ci is None:
+        return None
+    return [[max(float(v) - float(ci[0]), 0.0)], [max(float(ci[1]) - float(v), 0.0)]]
+
+
 def fig_closure(cfg, R, L):
     """K next to the uniaxial M (cfg.M_REF): G = (3/4)(M - K); with an unload also kappa = D_m / K and D_c = (M/K) D_m."""
     if not L.get('eps_ok', True):
@@ -1304,10 +1317,11 @@ def fig_closure(cfg, R, L):
     _pt(ax, 0, L, 'K_net', 'o', WONG['blue'], 13, f"$K$ (network) = {sig(L['K_net'])}")
     if 'K_pl' in L:
         _pt(ax, 0.2, L, 'K_pl', 's', WONG['vermillion'], 11, f"$K$ (plates) = {sig(L['K_pl'])}")
-    ax.plot([1], [M], 'D', ms=12, color='k', label=f'$M$ (uniaxial, M_REF) = {sig(M)}')
+    ax.errorbar([1], [M], yerr=_ref_err(M, cfg.M_REF_CI), fmt='D', ms=12, color='k', capsize=6, label=f'$M$ (uniaxial, M_REF) = {sig(M)}')
     _pt(ax, 2, L, 'G_from_MK', '^', WONG['green'], 13, fr"$G=\frac{{3}}{{4}}(M-K)$ = {sig(L['G_from_MK'])}")
     if cfg.G_REF is not None:
-        ax.plot([2.2], [float(cfg.G_REF)], 'v', ms=11, mfc='none', color=WONG['green'], label=f'$G$ (G_REF) = {sig(float(cfg.G_REF))}')
+        ax.errorbar([2.2], [float(cfg.G_REF)], yerr=_ref_err(cfg.G_REF, cfg.G_REF_CI), fmt='v', ms=11, mfc='none', color=WONG['green'], capsize=6,
+                    label=f'$G$ (G_REF) = {sig(float(cfg.G_REF))}')
     ax.axhline(0, color='k', lw=0.8, alpha=0.5)
     ax.set_xticks([0, 1, 2])
     ax.set_xticklabels(['$K$', '$M$', '$G$'], fontsize=16)
@@ -1444,6 +1458,39 @@ def linear_run(e, s, tol=0.05, n_min=3):
         if w == n_min:
             fallback = min(cands, key=lambda c: c['score'])
     return best if best is not None else fallback
+
+
+def K_small_fit(cfg, R, levels):
+    """The K line of fig_stress_strain_sweep (network series) with a 95 % interval (2026-12-08): the same
+    points and the same rule (SS_FIT_MODE 'lead' | 'auto' | 'first'), and uni.fit_line_ci's half-width.
+    A point's half-width is that of its interior stress with its strain half-width times the slope in
+    quadrature; the eps_vol = 0 reading has no strain error.  Returns dict(K, lo, hi, half, half_meas,
+    scale, n, e_lo, e_hi) or None."""
+    Ls = sorted((L for L in levels if L.get('eps_ok', True)), key=lambda L: L['eps'])
+    if not Ls:
+        return None
+    e = np.array([L['eps'] for L in Ls]); s = np.array([L['Pi_int'] for L in Ls])
+    hs = np.array([L['Pi_half'] for L in Ls]); he = np.array([L.get('eps_half', 0.0) for L in Ls])
+    mode = str(getattr(cfg, 'SS_FIT_MODE', 'auto')).lower()
+    n_fit = None if cfg.SS_FIT_NPTS is None else int(max(1, cfg.SS_FIT_NPTS))
+    s0 = R.get('Pi_ref', np.nan)
+    if mode in ('auto', 'lead'):
+        if np.isfinite(s0):
+            e, s = np.r_[0.0, e], np.r_[s0, s]
+            hs, he = np.r_[float(R.get('Pi_ref_half') or 0.0), hs], np.r_[0.0, he]
+        if mode == 'lead':
+            i0, i1 = 0, min(n_fit or len(e), len(e)) - 1
+        else:
+            run = linear_run(e, s, tol=cfg.SS_FIT_TOL, n_min=int(cfg.SS_FIT_NMIN))
+            i0, i1 = run['i0'], run['i1']
+        sl = slice(i0, i1 + 1)
+        through = None
+    else:
+        sl, through = slice(0, n_fit), (float(s0) if np.isfinite(s0) else 0.0)
+    k0 = uni.fit_line_ci(e[sl], s[sl], hs[sl], through=through, ci=cfg.ci_level)['slope']
+    F = uni.fit_line_ci(e[sl], s[sl], np.hypot(hs[sl], k0 * he[sl]), through=through, ci=cfg.ci_level)
+    F.update(K=F['slope'], e_lo=float(e[sl].min()), e_hi=float(e[sl].max()), mode=mode)
+    return F
 
 
 def fig_stress_strain_sweep(cfg, R, levels):
@@ -1756,8 +1803,12 @@ def _fig_closure_sweep_mref(cfg, R, levels):
     _ser(ax, eps, levels, 'K_net', 'o', WONG['blue'], '$K$ (network)')
     _ser(ax, eps, levels, 'G_from_MK', '^', WONG['green'], r'$G=\frac{3}{4}(M-K)$')
     ax.axhline(float(cfg.M_REF), color='k', ls='--', lw=1.5, label=f'$M$ (uniaxial, M_REF) = {sig(float(cfg.M_REF))}')
+    if cfg.M_REF_CI is not None:
+        ax.axhspan(float(cfg.M_REF_CI[0]), float(cfg.M_REF_CI[1]), color='k', alpha=0.10, lw=0)
     if cfg.G_REF is not None:
         ax.axhline(float(cfg.G_REF), color=WONG['green'], ls=':', lw=1.5, label=f'$G$ (G_REF) = {sig(float(cfg.G_REF))}')
+        if cfg.G_REF_CI is not None:
+            ax.axhspan(float(cfg.G_REF_CI[0]), float(cfg.G_REF_CI[1]), color=WONG['green'], alpha=0.12, lw=0)
     ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
     ax.set_ylabel('modulus  (LJ units)')
     ax.set_title(r'Closure $M = K + \frac{4}{3}G$ across the sweep (M_REF: one number, no uncertainty)', fontsize=13)

@@ -365,6 +365,8 @@ class Config:
                                           # estimates can be told apart there (M is trusted, G is not; 2026-10-07)
     M_REF: object = None                  # the M of those guides; None -> the run's own M (permeation: the primary
                                           # estimate of add_perm_displacement; compression: M_net of the level)
+    G_REF_CI: object = None               # (lo, hi) 95 % interval of G_REF and of M_REF: drawn as a band on the guides and
+    M_REF_CI: object = None               # carried into G_REF / M (2026-12-08).  None -> the number is drawn bare
     M_STRAIN: str = 'disp'                # 'disp': the slope of the STEADY displacement profile u_z(Z) of the polymer
                                           #   (plateau frames vs the eps = 0 reference, per atom, binned by the reference
                                           #   position Z; u_z = u_0 - eps (Z - Z^P) exactly under uniform stress, and the
@@ -4399,6 +4401,14 @@ def _gm_guide(cfg, L):
     return (float(L['M_net']), r'$M_{\rm net}$', Gs) if np.isfinite(L.get('M_net', np.nan)) else None
 
 
+def _ci_half(v, ci):
+    """Half-width of a typed (lo, hi) interval around v (the larger side); 0 when none is given."""
+    if ci is None:
+        return 0.0
+    lo, hi = (float(x) for x in ci)
+    return max(float(v) - lo, hi - float(v), 0.0)
+
+
 def _draw_dpth_guide(ax, cfg, R, L, N):
     """The dP_th = (4/3)(G/M) dP guides on the normalised trace figure (2026-10-07), one per G
     estimate (G_REF: shear notebooks; G_COMP_REF: the uniaxial holds' lateral stress).  Under
@@ -4413,8 +4423,16 @@ def _draw_dpth_guide(ax, cfg, R, L, N):
     M, src, Gs = gm
     pr, dp = _norm_symbols(L)
     handles = []
+    hM = _ci_half(M, cfg.M_REF_CI) if cfg.M_REF is not None else 0.0
     for G, name, col in Gs:
         r = 4.0 * G / (3.0 * M)
+        hG = _ci_half(G, cfg.G_REF_CI) if name == r'G_{\rm shear}' else 0.0
+        hr = r * float(np.hypot(hG / G, hM / M))                         # G and M from separate runs: relative half-widths in quadrature
+        if hr > 0:
+            xa, xb_ = (zn(R, L['z_mem_hi']), zn(R, L['z_mem_lo'])) if _is_perm(L) else (zn(R, L['z_mem_lo']), zn(R, L['z_mem_hi']))
+            ya = 1.0 if _is_perm(L) else 1.0 - r
+            ax.fill_between([xa, xb_], [ya - (0 if _is_perm(L) else hr), 1.0 - r - hr], [ya + (0 if _is_perm(L) else hr), 1.0 - r + hr],
+                            color=col, alpha=0.18, lw=0, zorder=4)
         if _is_perm(L):
             x0, x1 = zn(R, L['z_mem_hi']), zn(R, L['z_mem_lo'])            # feed face -> support face
             h, = ax.plot([x0, x1], [1.0, 1.0 - r], '-.', color=col, lw=2.4, zorder=6,
@@ -5935,6 +5953,64 @@ def fig_disp_profile_sweep(cfg, R, levels):
 # measured network deformation is compared with the one the compression curve predicts for
 # the same drag load, sigma'(Z) = dP (Z_F - Z)/L_0.  A verdict line is printed and put in
 # the figure title; the check also refuses to stay silent when the record is missing.
+def fit_line_ci(e, s, h, through=None, ci=0.95):
+    """Unweighted least-squares slope of s against e with its confidence half-width (2026-12-08).
+    e, s   the points;  h = their 95 % half-widths in s (strain errors folded in by the caller)
+    through=None    free line (slope, intercept);  through=s0  line forced through (0, s0)
+    The half-width is the points' own errors propagated through the fit (half_meas), times
+    sqrt(chi^2 / dof) when that exceeds 1 (scale): points that are not collinear within their
+    intervals -- strain stiffening inside the fit window -- widen the slope's interval instead
+    of being averaged away.  dof = n - 1 (through) or n - 2 (free); with dof = 0 scale = 1.
+    Returns dict(slope, icpt, half, lo, hi, half_meas, scale, n)."""
+    e, s, h = (np.asarray(a, float) for a in (e, s, h))
+    z = float(stats.norm.ppf(0.5 + ci / 2))
+    sd = np.where(h > 0, h, np.nan) / z
+    if through is None:
+        de = e - e.mean()
+        c = de / np.sum(de ** 2)
+        slope = float(np.sum(c * s))
+        icpt = float(s.mean() - slope * e.mean())
+        dof = len(e) - 2
+    else:
+        c = e / np.sum(e ** 2)
+        icpt = float(through)
+        slope = float(np.sum(c * (s - icpt)))
+        dof = len(e) - 1
+    half_meas = z * float(np.sqrt(np.nansum((c * sd) ** 2)))
+    chi2 = float(np.nansum(((s - icpt - slope * e) / sd) ** 2))
+    scale = max(1.0, float(np.sqrt(chi2 / dof))) if dof > 0 else 1.0
+    half = half_meas * scale
+    return dict(slope=slope, icpt=icpt, half=half, lo=slope - half, hi=slope + half, half_meas=half_meas, scale=scale, n=int(len(e)))
+
+
+def M_small_fit(cfg, levels, key='net'):
+    """The small-strain M of fig_stress_strain_sweep with a 95 % interval (2026-12-08): the
+    through-anchor slope of the first cfg.SS_FIT_NPTS levels' stress increments (key 'net':
+    network; 'pist': piston) against the strain M divides by, and fit_line_ci's half-width.
+    Each level's half-width is its own M interval times its strain (the strain CI is inside it).
+    levels: loaded levels, or the rows of a compression record (save_M_record)."""
+    rows = []
+    for L in levels:
+        if 'eps_M' in L:                                   # a loaded level
+            if key == 'pist' and 'M_pist' not in L:
+                continue
+            m = 'M_net' if key == 'net' else 'M_pist'
+            rows.append((float(L['eps_M']), float(L['dsig_net' if key == 'net' else 'dP_pist']),
+                         float((L[m + '_hi'] - L[m + '_lo']) / 2 * L['eps_M'])))
+        else:                                              # a record row
+            k = 'dsig_net' if key == 'net' else 'dP_pist'
+            if L.get(k) is None or not np.isfinite(L[k]):
+                continue
+            rows.append((float(L['eps']), float(L[k]), float(L[k + '_half'])))
+    rows = sorted(rows)[:int(max(1, cfg.SS_FIT_NPTS))]
+    if not rows:
+        return None
+    e, d, h = map(np.array, zip(*rows))
+    F = fit_line_ci(e, d, h, through=0.0, ci=getattr(cfg, 'ci_level', 0.95))
+    F.update(M=F['slope'], e_lo=float(e.min()), e_hi=float(e.max()), secant=[float(x) for x in d / e])
+    return F
+
+
 def save_M_record(cfg, R, levels, path=None):
     """Write the sweep's stress-strain record (per level: the strain M divides by, the network
     and piston stress increments with CIs, the M values) to <DATA_DIR>/M_record.json and to
@@ -5963,6 +6039,9 @@ def save_M_record(cfg, R, levels, path=None):
                M_STRAIN=cfg.M_STRAIN, M_SUBTRACT_REF=bool(cfg.M_SUBTRACT_REF), L0=_ref_thickness(R),
                z_support=float(R['z_support']), z_piston=float(R['z_piston']),
                M_small_net=slopes['dsig_net'], M_small_pist=slopes['dP_pist'], n_fit=n_fit, levels=rows)
+    Fm = M_small_fit(cfg, levels)
+    if Fm is not None:
+        rec.update(M_small_net_lo=Fm['lo'], M_small_net_hi=Fm['hi'], M_small_net_scale=Fm['scale'])
     outs = [Path(path)] if path else [cfg.DATA_DIR / 'M_record.json', cfg.DATA_DIR.parent / 'M_record_latest.json']
     # ---- what the permeation batch plans its drive from (lib/perm_plan.py, 2026-11-20): the unload D_c of the
     #      lowest level that has one and the feed reservoir above the seated load piston.  A record with a D_c is
