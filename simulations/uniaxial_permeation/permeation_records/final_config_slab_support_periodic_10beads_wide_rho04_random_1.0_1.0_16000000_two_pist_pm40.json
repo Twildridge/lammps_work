@@ -1,0 +1,21 @@
+{
+ "dataname": "final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40",
+ "run_name": "uniaxial_permeation_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_20261123_100857",
+ "dP": 0.047,
+ "nsteps": 4500000,
+ "dt": 0.005,
+ "ramp_steps": 1000000,
+ "q": 0.000415056228679778,
+ "step_ramp_start": 1210000,
+ "step_drive_end": 6710000,
+ "gap_ref": 21.38153209635911,
+ "gap_drive_end": 13.768656030263884,
+ "gap_sd": 1.6244038921938302,
+ "z_feed_ref": 169.023544415712,
+ "z_perm_ref": 40.1534699859972,
+ "z_feed_drive_end": 144.63857288409,
+ "z_perm_drive_end": 16.7047153278663,
+ "job": 55987856,
+ "seat_support": "deck default",
+ "saved": "2026-12-09T18:02"
+}

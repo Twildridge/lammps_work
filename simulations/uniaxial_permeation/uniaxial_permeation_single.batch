@@ -43,6 +43,11 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # reservoir) and this batch takes from it
 #     DP_PISTON = 0.24 M (eps_F = dP/(2M) = 0.12),  NSTEPS = 4.1 tau_1,  tau_1 = L0^2/(pi^2 D_c),
 #     VCTRL_STEPS = FROZEN_STEPS = 4 M, cut when the feed reservoir would not last.
+# When permeation_records/<DATANAME>.json exists (an earlier live run of the same data file;
+# `python3 scripts/lib/perm_plan.py record <run_dir>` writes it), the cut uses that run's measured flux and
+# its gap between the feed piston and the outermost polymer bead, the limit that ends the frozen stage
+# (feed_frozen_gap). Without it the plan is the model's (q = dP D_c/(M L0), room to 2 sigma above the Rg
+# top), says so, and the frozen stage may end early.
 # So: run the compression notebook, lsync, then
 #     sbatch uniaxial_permeation_single.batch                    (the default gel)
 #     DATANAME=<stem> sbatch uniaxial_permeation_single.batch    (another gel)
