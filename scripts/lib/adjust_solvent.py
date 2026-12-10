@@ -22,7 +22,7 @@ The polymer (types 1, 2) and all bonds are untouched, so N_p is constant
 across the whole composition grid — the Euler-closure requirement.
 
 Output file: <input stem>_nf<TARGET>.data (or --output). Run split_gel.py on
-it afterwards for the per-loading _solvent_only ΔV_mix companion.
+it afterward for the per-loading _solvent_only ΔV_mix companion.
 
 Usage
 -----

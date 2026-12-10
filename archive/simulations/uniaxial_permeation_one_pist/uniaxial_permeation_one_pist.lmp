@@ -20,10 +20,10 @@
 # Reduced LJ units: tau = sigma*sqrt(m/epsilon)
 # dt = 0.005 → 1e6 steps ≈ 4.1e3 tau
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:   NVT equilibration at fixed box volume (piston z-free, floats;
 #                piston-solvent WCA OFF so the piston can be repositioned later).
-#   - Phase 0.5: z-only Langevin + NPH re-pressurises the box to Pzz=P_target
+#   - Phase 0.5: z-only Langevin + NPH re-pressurizes the box to Pzz=P_target
 #                (the fixed-volume read relaxes below P_target otherwise).
 #   - Phase 2:   (1) REPOSITION the piston to the 35/65 free-solvent split
 #                (piston-solvent still OFF -> slides freely); (2) turn piston-
@@ -42,7 +42,7 @@
 # 1 = continuation from a final .data file (via continue_sim.sh)
 #
 # When cont=1, Phase 0 / Phase 0.5 / Phase 1.5 are skipped (the data file
-# already holds the equilibrated, re-pressurised state, and the _ref files
+# already holds the equilibrated, re-pressurized state, and the _ref files
 # already exist). Phase 2's reposition/WCA-relax/force-ramp runs are also
 # skipped (piston is already positioned and already at full production force
 # from the continued run's final state) -- continuation means RESUMING the
@@ -245,14 +245,14 @@ thermo ${thermo_freq}
 #   The piston floats z-free (no setforce), so the value is live from Phase 0 on.
 compute piston_fz      piston reduce sum fz
 variable piston_area      equal lx*ly          # cross-sectional area of simulation box
-variable piston_pressure_z equal c_piston_fz/v_piston_area  # force normalised by area
+variable piston_pressure_z equal c_piston_fz/v_piston_area  # force normalized by area
 
 
 # ==========================================================================
 #                    PHASE 0: NVT EQUILIBRATION
 # ==========================================================================
 # Equilibrate at the current box volume.  No pressure adjustment here — the box
-# is re-pressurised to P_target by the z-only Langevin+NPH block (Phase 0.5).
+# is re-pressurized to P_target by the z-only Langevin+NPH block (Phase 0.5).
 # Box dimensions stay fixed throughout Phase 0.
 
 print "========================================"
@@ -296,7 +296,7 @@ run 0
 # ==========================================================================
 #              PHASE 0.5: Z-ONLY LANGEVIN + NPH -> Pzz=P_target
 # ==========================================================================
-# Re-pressurises the box to Pzz=P_target by swelling/deswelling the gel in z ONLY
+# Re-pressurizes the box to Pzz=P_target by swelling/deswelling the gel in z ONLY
 # (only the z box dimension is barostatted; x,y stay fixed).  Needed because the
 # fixed-volume read relaxes below P_target.  The piston and support are
 # temporarily put on nve+setforce so they scale freely with the box without
@@ -366,7 +366,7 @@ unfix nve_support
 velocity support set 0.0 0.0 0.0
 fix rigid_support support rigid single force * off off off torque * off off off
 
-# NVT settle at the re-pressurised box volume.
+# NVT settle at the re-pressurized box volume.
 fix nvt_p05_eq mobile nvt temp ${temp_target} ${temp_target} 1.0
 run 50000
 unfix nvt_p05_eq
@@ -1120,7 +1120,7 @@ fix out_piston_force_avg all ave/time ${pf_nevery} ${pf_nrepeat} ${pf_nfreq} &
 # Columns: patom1 patom2 ptype1 ptype2 fx fy fz
 #   (fx/fy/fz = force on atom I due to atom J)
 # Frequency: nfreq_stress — one pairs frame per stress-profile snapshot.
-# This synchronises σ_s,ss(z,t) with σ_p(z,t) and σ_s(z,t) so all three
+# This synchronizes σ_s,ss(z,t) with σ_p(z,t) and σ_s(z,t) so all three
 # can be plotted on the same time-evolution axes in compression_analysis.ipynb.
 # Atom positions for r_IJ are supplied by traj_stress_sync (same timesteps).
 # Output directory must exist before the run: output_files/pair_data/

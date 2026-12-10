@@ -52,7 +52,7 @@
 #   setforce 0 0 NULL + aveforce NULL NULL v_fz + nve;   fz = -/+ P*lx*ly/N - C_pist*vcm(z)
 #   Unthermostatted; no fix rigid (full-width periodic sheets).
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:    read + brief minimize + short Langevin NVT (mobile), all pistons frozen.
 #   - Phase 1:    NPT-PISTON SETTLE of both wet pistons at P_target (Langevin on mobile).
 #   - Phase 1.25: SYMMETRIC SEATING: load piston DOWN + support UP over t_seat to
@@ -687,7 +687,7 @@ unfix nve_mob
 # thermal COM velocity of its ~290 k atoms (kT/M_tot ~ 2.6e-3 sigma/tau in the plane) and
 # Nose-Hoover never removes it: in every run so far the gel slid along the (laterally pinned,
 # full-width periodic) pistons for 100-200 sigma per hold -- 2-4 box widths -- and the x/y
-# stress-profile regions, centred on the UNWRAPPED polymer COM, emptied once it left the box.
+# stress-profile regions, centered on the UNWRAPPED polymer COM, emptied once it left the box.
 # Zero the x/y linear momentum once and keep it zero; z is left free (the consolidation flow).
 velocity mobile zero linear
 fix mom_prod mobile momentum 100 linear 1 1 0
@@ -847,7 +847,7 @@ print ">>> Phase 2 prep done: load_z=$(v_z_load:%.2f)  gel_top_rg=$(v_gel_top_rg
 # ==========================================================================
 # Copied from uniaxial_compression_one_pist.lmp: both plates travel v = d/t over the COMMON
 # time t_seat to contact_gap short of the BB gel faces, so neither arrives early
-# and shoves the gel off-centre; they translate ballistically (nve + setforce 0 +
+# and shoves the gel off-center; they translate ballistically (nve + setforce 0 +
 # set velocity) and are stopped by zeroing the velocity.  The load piston is
 # transparent to solvent, so it slides freely through the feed reservoir; the
 # support is transparent too, so moving it does not push the permeate solvent

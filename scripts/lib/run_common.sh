@@ -108,7 +108,7 @@ data_files/
 
 output_files/
   stress_data/         stress profiles and series, strain logs, reservoir pressures
-  volume_data/         gel and box dimensions and volumes, polymer centre of mass
+  volume_data/         gel and box dimensions and volumes, polymer center of mass
   piston_data/         piston / plate positions, velocities, forces, pressures
   permeation_data/     solvent crossing the gel (flux, expelled volume)
   displacement_data/   polymer displacement profiles

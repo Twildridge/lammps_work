@@ -33,13 +33,13 @@ module load python/3.8.12
 # slab_with_support_isolated_tall.batch (5-bead strands, a = 5.28 sigma, rho 0.40, 15 sigma
 # of bath on every side, no sheets; scripts/slab_with_support.ipynb, rot45_y = True) with
 # the cube axes of the diamond lattice turned 45 degrees about y: box x = crystal [101],
-# box z = crystal [-101], y = [010].  13 x 9 x 30 body-centred-tetragonal cells
+# box z = crystal [-101], y = [010].  13 x 9 x 30 body-centered-tetragonal cells
 # (a/sqrt2 x a x a/sqrt2 = 3.73 x 5.28 x 3.73 sigma), lattice 48.5 x 47.5 x 112.0 -- the
 # aligned block is 47.5 x 47.5 x 110.9 -- about 14 k crosslinks either way, ~0.44 M atoms.
 #
 # WHY: the shear decks give G = 0.15-0.18 and every compression-side measurement
 # (the lateral-stress ratio of the two-piston sweep, isotropic_compression's K vs M, the
-# normalised P_th guide) gives 0.04-0.06.  The gel is a diamond lattice built with its
+# normalized P_th guide) gives 0.04-0.06.  The gel is a diamond lattice built with its
 # cube axes along the box, so it is cubic, not isotropic: an xz shear of the aligned
 # gel is a cube-face shear, C44 (it stretches the <111> strands at first order), while
 # a z compression is a cube-axis strain whose deviatoric response is (C11 - C12)/2

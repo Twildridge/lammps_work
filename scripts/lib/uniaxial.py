@@ -147,7 +147,7 @@ class Config:
     mode: str = 'compression'             # 'compression' | 'permeation': data folder flow_data_local/raw_data/uniaxial_<mode>/<RUN_ID>,
                                           # Expanse folder uniaxial_<mode>, and which loaders/figures apply
     two_pist: bool = True                 # two-piston (feed/permeate NPT-piston) run, the default since 2026-11-18: Expanse
-                                          # folder uniaxial_<mode>; wet-piston files are synced and analysed.  False = an
+                                          # folder uniaxial_<mode>; wet-piston files are synced and analyzed.  False = an
                                           # archived one-piston run (Expanse folder uniaxial_<mode>_one_pist, no wet-piston files).
                                           # The file readers auto-detect multi-piston columns regardless.
     DP_PISTON: object = None              # permeation: applied dP; None -> read from the piston_pressure file
@@ -162,7 +162,7 @@ class Config:
     gel_thresh: float = 0.05              # gel/membrane = bins where |sigma_p,zz| > gel_thresh * max
     flat_tol: float = 0.15                # "flat inside gel" if relative linear trend < this
     wall_margin: float = 4.0              # sigma trimmed off both gel ends for interior means
-    baseline_zf: float = 0.95             # reservoir baseline window centre (z/Lz) for p_pore
+    baseline_zf: float = 0.95             # reservoir baseline window center (z/Lz) for p_pore
     baseline_zf_half: float = 0.04        # its half-width
     res_wall_margin: float = 3.0          # TWO-PISTON runs (2026-09-22): a reservoir bin enters the pore baseline only
                                           # if it lies ENTIRELY >= this many sigma from the nearest wet-piston plane.
@@ -195,7 +195,7 @@ class Config:
                                           #               snapshot (includes the network's share; noisier)
                                           # Non-finite bins fall back to the ramp; every P is clipped to the
                                           # calibration sweep's range (volfrac.lambda_of clamps there anyway).
-    GEL_SHADE_TO_PISTON: bool = True      # permeation figures (2026-09-24): the grey membrane shading runs up to the
+    GEL_SHADE_TO_PISTON: bool = True      # permeation figures (2026-09-24): the gray membrane shading runs up to the
                                           # FINAL feed-piston plane instead of ending at the polymer-stress edge
                                           # (which sits ~4 bins below the piston: the remaining feed reservoir)
     # ---- profile-figure conventions (2026-10-06) ---------------------------
@@ -300,12 +300,12 @@ class Config:
                                           # lowest populated bins).  At zero flux a solvent layer separates the plate and
                                           # the polymer face (perm_2: the face sat ~3 sigma above z^P); the drag closes it
                                           # and the whole network arrives at the plate displaced by u_0 with no strain
-                                          # attached -- the pinned modes cannot carry that offset.  'none' = old behaviour
+                                          # attached -- the pinned modes cannot carry that offset.  'none' = old behavior
     PERM_PIN_NBINS: int = 2               # bins of the contact layer averaged for u_0(t)
     PERM_COORDS: str = 'lagrangian'       # 'lagrangian': zeta = (z - u_z - Z^P)/L_0 -- each bin's atoms placed where they
                                           # were at the reset, Z^P = z^P - u_0 the reference position of the pinned face;
                                           # the top bins, which empty as the face comes down, then reach zeta -> 1.
-                                          # 'eulerian': the bin centre, zeta = (z - z^P)/L_0 (old behaviour)
+                                          # 'eulerian': the bin center, zeta = (z - z^P)/L_0 (old behavior)
     PERM_DC_N_MODES: int = 0              # modes of the permeation profile fit (0 -> DC_N_MODES)
     PERM_FROZEN: bool = True              # 2026-11-07: when the run has _f files (deck Phase 2d, FROZEN=1: polymer stopped in the steady
                                           # state, same dP on the solvent) read the frozen-network flux -> P['frozen'] (Darcy kappa of the
@@ -358,7 +358,7 @@ class Config:
     # ---- strain in the denominator of M, G and kappa (2026-10-03) -----------
     G_REF: object = None                  # shear modulus from the shear notebooks (e.g. 0.2): drawn as G_REF / M on the
                                           # reservoir normal-stress sweep figure next to (1 - sigma'_lat/sigma'_zz)/2, and
-                                          # (2026-10-07) as the guide dP_th = (4/3)(G/M) dP on the normalised
+                                          # (2026-10-07) as the guide dP_th = (4/3)(G/M) dP on the normalized
                                           # thermodynamic-pressure figure (fig_thermo_pressure_norm)
     G_COMP_REF: object = None             # the compression-mode G of the same gel (the lateral network stress of the
                                           # uniaxial holds, ~0.05): a second dP_th guide on that figure, so the two G
@@ -374,7 +374,7 @@ class Config:
                                           #   support -- that the applied strain counts; fit_disp_profile).  Falls back to
                                           #   'rg' then 'applied' when the trajectories / disp_z_polymer_cum are missing.
                                           # 'rg': the Rg thickness strain of strain_zz (plateau mean).
-                                          # 'applied': the piston-travel target (the pre-2026-10-03 behaviour).
+                                          # 'applied': the piston-travel target (the pre-2026-10-03 behavior).
                                           # L['eps'] stays the applied level everywhere (identity, x axes of the D_c and
                                           # kappa sweeps); L['eps_M'] / L['eps_M_src'] is what M, G and kappa divide by.
     DISP_TRIM_BINS: int = 3               # populated bins dropped at each face before the line fit (the diffuse
@@ -412,7 +412,7 @@ class Config:
     DC_TV_BINS: int = 6                   # D_c(t) fit: number of equal time bins over that window
     PHI_S0: float = 0.448                # swollen-reference solvent volume fraction (lambda-calibrated Voronoi) for D_c(phi_s)
                                           # fit itself (iterated to self-consistency), and keeps the whole-hold fit as F['Dc_all'].
-                                          # 0 = fit the DC_FRAC_EARLY fraction of the hold (the pre-2026-10-09 behaviour).  Why:
+                                          # 0 = fit the DC_FRAC_EARLY fraction of the hold (the pre-2026-10-09 behavior).  Why:
                                           # the quarter gel's hold (comp_3 level 0.30, fine file) is a poroelastic transient at
                                           # D_c = 0.109 over its first ~6 tau_1 and then a SLOWER process (+0.012 extra interior
                                           # strain = 20 % of the transient, -8 % load-piston stress, from ~1000 tau); fitted whole
@@ -1463,7 +1463,7 @@ def load_ref_positions(cfg, R):
 
 
 def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
-    """Line through the interior of a binned displacement profile.  zc: bin centres (reference z
+    """Line through the interior of a binned displacement profile.  zc: bin centers (reference z
     for 'lagrangian', current z for 'eulerian'); um: mean displacement per bin; n_atoms: atoms per
     bin per frame; per_frame: optional (n_frames, n_bins) stack for the frame-to-frame CI."""
     idx = np.where(n_atoms >= cfg.Ncount_min)[0]
@@ -1832,7 +1832,7 @@ def load_unload_state(cfg, R, lvl, L, verbose=True):
     membrane bounds / interior, pfa_* + PF (load piston, block means only), wet (wet pistons + solvent
     expelled) and the strain series (eps_Rg from gel_dimensions_rg with the hold's L0, eps_BB from
     gel_dimensions_bb with the hold's seated L_bb, eps_piston).  dP_pist is the HOLD's load increment, so
-    the normalised stress companions read 1 at the start of the unload and relax to 0.
+    the normalized stress companions read 1 at the start of the unload and relax to 0.
     None when the level has no unload stress files (runs without -var unload 1)."""
     say = print if verbose else (lambda *a, **k: None)
     S = _component_stacks(cfg, 'zz', lvl=lvl, phase='u')
@@ -2304,7 +2304,7 @@ _VF_CACHE = {}
 def _volume_fractions(cfg, R, traj, ts_want, label=''):
     """One streamed pass over `traj` -> dict(ts, phi_vor, phi_vor_mobile) on the
     R['z'] grid, cached on (file, frames, knobs).  The calibration is applied
-    afterwards by _calibrate (so P_CAL / P_CAL_MODE never force a re-tessellation)."""
+    afterward by _calibrate (so P_CAL / P_CAL_MODE never force a re-tessellation)."""
     ts_want = [int(t) for t in np.atleast_1d(ts_want)]
     key = (str(traj), tuple(ts_want), cfg.VOR_MOBILE_ONLY, cfg.VOR_NORM, cfg.binWidth)
     if key in _VF_CACHE:
@@ -3298,7 +3298,7 @@ def flip_hint(R, label, nl=False):
 
 
 def shade_gel(ax, R, L=None):
-    """Grey membrane band: the reference gel, or level L's membrane bounds.  A
+    """Gray membrane band: the reference gel, or level L's membrane bounds.  A
     permeation dict carries `shade_hi` (the final feed-piston plane when
     cfg.GEL_SHADE_TO_PISTON, 2026-09-24), which replaces the polymer-stress edge."""
     lo, hi = (L['z_mem_lo'], L['z_mem_hi']) if L is not None else (R['z_gel_lo'], R['z_gel_hi'])
@@ -3336,7 +3336,7 @@ def mark_walls(ax, R, L=None, ts=None):
 
 
 def mark_level_walls(ax, R, levels):
-    """Sweep panels: reference support (black solid) and, per level in its colour, the
+    """Sweep panels: reference support (black solid) and, per level in its color, the
     held piston (dash-dot) and -- when it moved (symmetric drive) -- the held support (solid)."""
     if np.isfinite(R['z_support']):
         ax.axvline(zn(R, R['z_support']), color='k', ls='-', lw=1.5, alpha=0.85, zorder=4)
@@ -3591,7 +3591,7 @@ def plot_reference(ax, R, z, m, lo, hi, color, ylabel, title, annotate=True):
 
 def plot_evolution(ax, cfg, R, L, z, ts, stack, ylabel, title, ref=None, band=None, colorbar=True,
                    annotate=True, legend=True):
-    """Time-coloured profiles (cividis); final curve bold black; membrane shaded.
+    """Time-colored profiles (cividis); final curve bold black; membrane shaded.
     ref=(mean, lo, hi) draws the eps = 0 reference profile (dashed, band) as the
     starting point of the evolution.  band = (n, nz) half-widths for 95 % bands."""
     ts = np.asarray(ts)
@@ -3636,7 +3636,7 @@ def plot_evolution(ax, cfg, R, L, z, ts, stack, ylabel, title, ref=None, band=No
 
 def overlay_levels(ax, R, levels, get_z, get_ts, get_stack, cfg, ref=None, autoscale_mask=None,
                    ylabel='', title='', include_zero=True, pad=0.15, qlo=2):
-    """Sweep overlay: colour = level; within a level the evolution ramps faint ->
+    """Sweep overlay: color = level; within a level the evolution ramps faint ->
     bold with the final curve opaque.  ref=(mean, lo, hi) is drawn dashed black."""
     finals = []
     zx_ref = zn(R, R['z'])
@@ -3735,7 +3735,7 @@ def _save(fig, cfg, stem, lvl=None):
 def _strain_unload_axis(ax, cfg, levels):
     """(b) of fig_strain (2026-10-12): the same three strains over the UNLOAD of every level that has one --
     retraction of both plates to the seated gap, then free re-swelling.  Zero = the seated reference (the
-    hold's own L0), so the curves fall from the applied level towards 0; shaded = the final window."""
+    hold's own L0), so the curves fall from the applied level toward 0; shaded = the final window."""
     any_ = False
     for i, L in enumerate(levels):
         U = L.get('U')
@@ -3775,7 +3775,7 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
     """Strain vs step: solid eps_Rg, dashed eps_BB, faint eps_piston (diagnostic);
     eps_Rg is exact on a plateau; during a transient it weights the strain by (3/2)(1 - 4Z^2/L^2) (faces 0,
     mid-plane 1.5) and lags the thickness strain -- its drift in a hold at fixed plates is strain moving inward.
-    shaded plateau window.  Works for one level or a sweep (colour = level).
+    shaded plateau window.  Works for one level or a sweep (color = level).
     Levels with an unload (L['U'], 2026-10-12) get a second panel (b) with the same
     strains over the retraction + free re-swelling; the hold is then panel (a)."""
     if len(levels) == 1:                                  # one level: one time axis, phases shaded (2026-11-21)
@@ -3901,7 +3901,7 @@ def _stress_evo_panels(cfg, R, L, kind, stem, suptitle):
         ref = None
         if Rs is not None:
             ref = (Rs['t_m'], Rs['t_lo'], Rs['t_hi']) if kind == 't' else (Rs['net_m'], Rs['net_lo'], Rs['net_hi'])
-        if kind == 't':      # normalise by the bath pressure (permeation: the permeate pressure P_perm, 2026-09-24)
+        if kind == 't':      # normalize by the bath pressure (permeation: the permeate pressure P_perm, 2026-09-24)
             Pb = _p_norm(cfg, L)
             ev = ev / Pb
             ref = None if ref is None else tuple(np.asarray(r) / Pb for r in ref)
@@ -3924,7 +3924,7 @@ def _stress_evo_panels(cfg, R, L, kind, stem, suptitle):
         lab.append(note)
         smart_legend(ax, handles=h, labels=lab, fontsize=12)
     fig = _save(fig, cfg, stem, L['lvl'])
-    if kind == 't' and cfg.PARTIAL_NORM == 'share':        # normalised companion, drawn right under the original
+    if kind == 't' and cfg.PARTIAL_NORM == 'share':        # normalized companion, drawn right under the original
         _fig_total_norm(cfg, R, L, stem + '_norm')
     return fig
 
@@ -3934,7 +3934,7 @@ def _is_perm(L):
 
 
 def _p_norm(cfg, L):
-    """Pressure the total-stress panels are normalised by: the applied permeate pressure
+    """Pressure the total-stress panels are normalized by: the applied permeate pressure
     of a permeation run (P_perm = P_target; 2026-09-24), else cfg.P_BARO."""
     W = L.get('wet') if L is not None else None
     if _is_perm(L) and W is not None and 'P_perm_app' in W.get('plat', {}) and np.isfinite(W['plat']['P_perm_app']):
@@ -3999,7 +3999,7 @@ def _final_state(S, plat, ci):
 
 
 def _net_panel(ax, cfg, R, L, comp, ylabel, title, band_color=WONG['blue'], line_color=WONG['blue'], label='final (plateau)'):
-    """Reference (dashed black, grey band) + final plateau state (solid, band) of one
+    """Reference (dashed black, gray band) + final plateau state (solid, band) of one
     network-stress component.  Returns the final mean profile or None."""
     S = L['stress'].get(comp)
     Rs = R['stress'].get(comp)
@@ -4021,7 +4021,7 @@ def _net_panel(ax, cfg, R, L, comp, ylabel, title, band_color=WONG['blue'], line
 
 def fig_network_stress(cfg, R, L):
     """Network stress sigma'_ii = sigma^t_ii - p_pore (Terzaghi) for zz, xx, yy: the
-    eps = 0 REFERENCE (dashed, grey band; ~0 since the gel starts at equilibrium
+    eps = 0 REFERENCE (dashed, gray band; ~0 since the gel starts at equilibrium
     swelling) and the FINAL plateau-averaged state (solid blue, 95 % band) only.
     The evolution curves were dropped on 2026-09-17: while the gel consolidates the
     pore pressure is NOT uniform (solvent is still diffusing through the network),
@@ -4175,7 +4175,7 @@ def fig_osmotic_pressure(cfg, R, L):
 
 
 def _partial_evo(ax, cfg, R, L, fam, stack_of, ref_of, zero=True):
-    """Solvent / polymer / total profile evolutions on one axis: one colour family per entry
+    """Solvent / polymer / total profile evolutions on one axis: one color family per entry
     of fam = ((key, label, cmap name), ...), the reference dashed, the final curve bold.
     stack_of(key) -> the per-snapshot stack, ref_of(key) -> the reference mean profile (None:
     not drawn).  Returns the legend handles and every curve drawn (for the y-range)."""
@@ -4257,7 +4257,7 @@ def fig_partial_stress(cfg, R, L):
 # i.e. the excess of the total over the back pressure, split between the species in proportion
 # to their current partial stresses; sigma_s* + sigma_p* = sigma_t* by construction (asserted).
 # In a reservoir sigma_p = 0, so w_s = 1: the solvent curve reads 1 in the feed and 0 in the
-# permeate, the polymer curve 0.  This is the literal analogue of Marioni's figure but it does
+# permeate, the polymer curve 0.  This is the literal analog of Marioni's figure but it does
 # NOT reproduce his end points (water 0.3 -> 0, polyamide 0.7 -> 1): the solvent's share of
 # the back pressure cannot be told apart from the transferred load with the local stresses
 # alone, so the solvent curve does not reach 0 at the permeate face.  That is accepted.
@@ -4297,7 +4297,7 @@ def _clear_of_pistons(cfg, R, L, n):
 
 
 def _dp_norm(cfg, L):
-    """Driving pressure the normalised profiles are divided by (see the block comment above);
+    """Driving pressure the normalized profiles are divided by (see the block comment above);
     nan when the run does not provide it."""
     if _is_perm(L):
         if cfg.DP_PISTON is not None:
@@ -4315,7 +4315,7 @@ def _norm_symbols(L):
 
 
 def _norm_skip(cfg, L, what):
-    print(f'normalised {what} figure skipped (PARTIAL_NORM = {cfg.PARTIAL_NORM!r}): no driving pressure -- '
+    print(f'normalized {what} figure skipped (PARTIAL_NORM = {cfg.PARTIAL_NORM!r}): no driving pressure -- '
           + ('piston_pressure carries no applied feed / permeate pressure' if _is_perm(L) else 'no load-piston plateau (piston_force file)'))
 
 
@@ -4330,9 +4330,9 @@ def _spt(D, comp):
 
 def partial_norm(cfg, R, L, comp='zz', ref=False):
     """Back-pressure-subtracted partial stresses of level / run L (see the block comment
-    above): dict(s, p, t = the normalised solvent, polymer and total stacks (snapshot x z-bin),
+    above): dict(s, p, t = the normalized solvent, polymer and total stacks (snapshot x z-bin),
     w = the solvent share sigma_s/sigma_t, P_ref, dP).  comp = 'zz' | 'xx' | 'yy' | 'tr' (trace).
-    ref=True normalises the eps = 0 reference stacks of R with the SAME P_ref and dP: its total
+    ref=True normalizes the eps = 0 reference stacks of R with the SAME P_ref and dP: its total
     equals P_ref, so all three come out ~0 -- the sanity check drawn dashed.  None when the
     component or the driving pressure is missing."""
     P_ref, dP = _p_norm(cfg, L), _dp_norm(cfg, L)
@@ -4350,14 +4350,14 @@ def partial_norm(cfg, R, L, comp='zz', ref=False):
 
 
 def _norm_ylim(ax, curves, mask, pad=0.2):
-    """y-range of a normalised panel: robust over the scale bins, always showing 0 and 1."""
+    """y-range of a normalized panel: robust over the scale bins, always showing 0 and 1."""
     robust_ylim(ax, curves, zmask=mask, pad=pad, qlo=1, qhi=99)
     lo, hi = ax.get_ylim()
     ax.set_ylim(min(lo, -0.15), max(hi, 1.15))
 
 
 def _fig_total_norm(cfg, R, L, stem):
-    """Normalised companion of fig_total_stress: (sigma^t_c - P_ref)/dP for c = zz, xx, yy on
+    """Normalized companion of fig_total_stress: (sigma^t_c - P_ref)/dP for c = zz, xx, yy on
     the same evolution panels (reference dashed with its 95 % band, final bold), dotted guide
     at 1.  Under permeation the zz panel reads 1 in the feed and across the membrane, 0 in the
     permeate; in a compression hold 1 in the gel and 0 in both reservoirs."""
@@ -4397,7 +4397,7 @@ def _fig_total_norm(cfg, R, L, stem):
 
 
 def _norm_family(comp):
-    """((key, label, cmap name), ...) and the y symbol of the normalised partial figures."""
+    """((key, label, cmap name), ...) and the y symbol of the normalized partial figures."""
     if comp == 'tr':
         return ((('s', r'solvent $P^*_{th,s}$', 'Blues'), ('p', r'polymer $P^*_{th,p}$', 'Oranges'),
                  ('t', r'total $P^*_{th}$', 'Greys')), r'P_{th}')
@@ -4406,7 +4406,7 @@ def _norm_family(comp):
 
 
 def _gm_guide(cfg, L):
-    """(M, source of M, [(G, name, colour), ...]) for the dP_th guides of the normalised
+    """(M, source of M, [(G, name, color), ...]) for the dP_th guides of the normalized
     thermodynamic-pressure figure (2026-10-07): G = cfg.G_REF (the shear notebooks' modulus) and
     cfg.G_COMP_REF (the compression-mode estimate), whichever are set; M = cfg.M_REF when set,
     else the run's own -- the primary permeation estimate (add_perm_displacement) or the level's
@@ -4435,12 +4435,12 @@ def _ci_half(v, ci):
 
 
 def _draw_dpth_guide(ax, cfg, R, L, N):
-    """The dP_th = (4/3)(G/M) dP guides on the normalised trace figure (2026-10-07), one per G
+    """The dP_th = (4/3)(G/M) dP guides on the normalized trace figure (2026-10-07), one per G
     estimate (G_REF: shear notebooks; G_COMP_REF: the uniaxial holds' lateral stress).  Under
     uniaxial strain the lateral stresses carry (M - 2G)/M of the axial one, so the trace of the
     load is (1 - 4G/3M) of it: across a membrane that passes dP_ext the total P_th falls from the
     feed reservoir's value at the feed face to dP_th = (4/3)(G/M) dP_ext below it at the permeate
-    side (drawn as the straight line between the membrane faces, 1 -> 1 - 4G/3M in normalised
+    side (drawn as the straight line between the membrane faces, 1 -> 1 - 4G/3M in normalized
     units); in a compression hold it sits at 1 - 4G/3M across the gel.  Returns the legend handles."""
     gm = _gm_guide(cfg, L)
     if gm is None:
@@ -4472,7 +4472,7 @@ def _draw_dpth_guide(ax, cfg, R, L, N):
 
 
 def fig_thermo_pressure_norm(cfg, R, L):
-    """The normalised thermodynamic-pressure figure on its own (2026-10-07; fig_thermo_pressure
+    """The normalized thermodynamic-pressure figure on its own (2026-10-07; fig_thermo_pressure
     draws it under the raw one when cfg.PARTIAL_NORM = 'share'): solvent, polymer and total
     traces with the back pressure removed, / dP, plus the dP_th = (4/3)(G/M) dP guides when
     cfg.G_REF / cfg.G_COMP_REF are set."""
@@ -4480,7 +4480,7 @@ def fig_thermo_pressure_norm(cfg, R, L):
 
 
 def _fig_partial_norm(cfg, R, L, comp, stem):
-    """Normalised companion of fig_partial_stress (comp = 'zz') and of fig_thermo_pressure
+    """Normalized companion of fig_partial_stress (comp = 'zz') and of fig_thermo_pressure
     (comp = 'tr', the partial and total traces): solvent* (blues), polymer* (oranges) and total*
     (greys) evolutions of partial_norm on one axis, the reference dashed (~0: the sanity check),
     final curves bold, dotted guides at 0 and 1.  The trace figure also carries the
@@ -4489,7 +4489,7 @@ def _fig_partial_norm(cfg, R, L, comp, stem):
     N = partial_norm(cfg, R, L, comp)
     if N is None:
         if np.isfinite(_dp_norm(cfg, L)):
-            print(f'normalised {what} figure skipped (sigmaxx / sigmayy files missing)')
+            print(f'normalized {what} figure skipped (sigmaxx / sigmayy files missing)')
         else:
             _norm_skip(cfg, L, what)
         return None
@@ -4540,8 +4540,8 @@ def _phi_cal_on_snapshots(L, ts):
 
 
 def _fig_partial_norm_phi(cfg, R, L, comp, stem):
-    """TEST figure (2026-10-07, permeation only; may be dropped): the normalised total sigma^t*
-    of _fig_partial_norm next to the normalised SOLVENT partial divided by the calibrated solvent
+    """TEST figure (2026-10-07, permeation only; may be dropped): the normalized total sigma^t*
+    of _fig_partial_norm next to the normalized SOLVENT partial divided by the calibrated solvent
     volume fraction, sigma_s* / phi_s^cal -- the solvent's back-pressure-free excess per unit
     solvent volume (phi_s^cal = 1 in the reservoirs, so the two curves coincide there).  No
     polymer curve.  phi_s^cal per snapshot from _phi_cal_on_snapshots; the reference uses
@@ -4551,7 +4551,7 @@ def _fig_partial_norm_phi(cfg, R, L, comp, stem):
         return None
     phi = _phi_cal_on_snapshots(L, L['ts'])
     if phi is None:
-        print('normalised partial-stress / phi_s^cal figure skipped (no calibrated volume fraction: run add_perm_volume_fractions with VOR_ENABLE)')
+        print('normalized partial-stress / phi_s^cal figure skipped (no calibrated volume fraction: run add_perm_volume_fractions with VOR_ENABLE)')
         return None
     Nr = partial_norm(cfg, R, L, comp, ref=True)
     phi_r = np.asarray(R['phi_cal'][0], float) if R.get('phi_cal') is not None else None
@@ -4827,7 +4827,7 @@ def crosslink_fluctuations(cfg, R):
     """Crosslinker / strand fluctuation statistics of the eps = 0 reference trajectory (lib/xlink.py),
     cached on R['xlink']; None without traj_ref."""
     if 'xlink' not in R:
-        R['xlink'] = xlink.analyse(cfg.traj('traj_ref'))
+        R['xlink'] = xlink.analyze(cfg.traj('traj_ref'))
     return R['xlink']
 
 
@@ -4900,7 +4900,7 @@ def draw_network_modes(S, title=''):
     axc, axf = fig.add_subplot(gs[1, 2]), fig.add_subplot(gs[1, 3])
     nb_ = S['n'] * S['bond_len']
 
-    # (a) map: mean positions in a thin slab, every bead with its rms in-plane displacement as a disc
+    # (a) map: mean positions in a thin slab, every bead with its rms in-plane displacement as a disk
     m = S['map']
     M, cen = m['M'], m['cen']
     segs = [np.c_[M[p, 0] - cen[0], M[p, 2] - cen[2]] for p in m['strands']]
@@ -4913,7 +4913,7 @@ def draw_network_modes(S, title=''):
         axm.add_collection(EllipseCollection(d, d, 0, units='xy', offsets=xy, transOffset=axm.transData,
                                              facecolors=col, edgecolors='none', alpha=al, zorder=1))
         axm.plot(xy[:, 0], xy[:, 1], '.', color=col, ms=7 if lab == 'crosslinkers' else 3, zorder=3, label=f'{lab} (mean position)')
-    axm.plot([], [], 'o', color='0.6', alpha=0.5, ms=14, label='disc radius = rms in-plane displacement')
+    axm.plot([], [], 'o', color='0.6', alpha=0.5, ms=14, label='disk radius = rms in-plane displacement')
     axm.set_xlim(-m['half'], m['half']); axm.set_ylim(-m['half'], m['half'])
     axm.set_aspect('equal')
     axm.set_xlabel(r'$x$  ($\sigma$)'); axm.set_ylabel(r'$z$  ($\sigma$)')
@@ -4960,7 +4960,7 @@ def draw_network_modes(S, title=''):
     axf.axvline(2 * np.pi / S['Rbar'], color='k', ls='--', lw=1.3, label=rf"mesh scale $2\pi/\bar R$  ($\bar R={S['Rbar']:.2f}$)")
     axf.set_xscale('log'); axf.set_ylim(-0.03, 1.03)
     axf.set_xlabel(r'$q$  ($1/\sigma$)'); axf.set_ylabel(r'frozen fraction  $f_s(q)$')
-    axf.set_title('(e) localisation: 1 = fixed frame at $2\\pi/q$, 0 = renewed', fontsize=13)
+    axf.set_title('(e) localization: 1 = fixed frame at $2\\pi/q$, 0 = renewed', fontsize=13)
     axf.grid(alpha=0.3)
     axf.legend(loc='lower left', fontsize=9.5)
     fig.suptitle(f"Network modes of the $\\varepsilon=0$ reference  |  {title}  |  {S['n_frames']} frames, "
@@ -5138,7 +5138,7 @@ def fig_volfrac_sweep(cfg, R, levels):
 
 def _sweep_stress_panels(cfg, R, levels, kind, stem, suptitle):
     """1 x 3 sweep overlays (zz, xx, yy) for kind='t' (total) or 'net' (network).  With
-    cfg.PARTIAL_NORM = 'share' the total-stress figure is followed by its normalised version
+    cfg.PARTIAL_NORM = 'share' the total-stress figure is followed by its normalized version
     (_sweep_norm_panels, saved as <stem>_norm; 2026-10-06)."""
     fig, axes = plt.subplots(1, 3, figsize=(25, 6.5), constrained_layout=True)
     fig.suptitle(suptitle, fontsize=13, fontweight='bold')
@@ -5169,7 +5169,7 @@ def _sweep_stress_panels(cfg, R, levels, kind, stem, suptitle):
             ax.set_ylim(min(lo, 1 - 0.3 * (hi - lo)), max(hi, 1 + 0.3 * (hi - lo)))
         smart_legend(ax, handles=level_handles(levels, ref=Rs is not None), fontsize=11)
     fig = _save(fig, cfg, stem)
-    if kind == 't' and cfg.PARTIAL_NORM == 'share':        # normalised companion, drawn right under the original
+    if kind == 't' and cfg.PARTIAL_NORM == 'share':        # normalized companion, drawn right under the original
         pr, dp = _norm_symbols(None)
         _sweep_norm_panels(cfg, R, levels, [(c, 't', rf'$(\sigma^{{t}}_{{{c}}}-{pr})/{dp}$', f'({"abc"[i]}) '
                                              + r'total $\sigma^{t}_{%s}$, back pressure removed' % c) for i, c in enumerate(COMPONENTS)],
@@ -5178,7 +5178,7 @@ def _sweep_stress_panels(cfg, R, levels, kind, stem, suptitle):
 
 
 def _norm_ref_level(cfg, levels):
-    """The level whose driving pressure normalises the eps = 0 reference in the sweep overlays:
+    """The level whose driving pressure normalizes the eps = 0 reference in the sweep overlays:
     the smallest one (the strictest reading of 'the reference comes out ~0')."""
     ok = [L for L in levels if np.isfinite(_dp_norm(cfg, L)) and _dp_norm(cfg, L) > 0]
     return min(ok, key=lambda L: _dp_norm(cfg, L)) if ok else None
@@ -5186,7 +5186,7 @@ def _norm_ref_level(cfg, levels):
 
 def _sweep_norm_panels(cfg, R, levels, panels, stem, suptitle, what):
     """1 x 3 sweep overlays of partial_norm profiles (2026-10-06): panels = ((comp, key, ylabel,
-    title), ...) with key 's' | 'p' | 't'.  Each level is normalised by its OWN driving pressure
+    title), ...) with key 's' | 'p' | 't'.  Each level is normalized by its OWN driving pressure
     (plateau load-piston increment); the reference (dashed, 95 % band) by the smallest of them.
     Dotted guide at 1."""
     L0 = _norm_ref_level(cfg, levels)
@@ -5219,7 +5219,7 @@ def _sweep_norm_panels(cfg, R, levels, panels, stem, suptitle, what):
 
 
 def _sweep_partial_norm(cfg, R, levels, comp, stem):
-    """Normalised companion of fig_partial_stress_sweep (comp = 'zz') and of
+    """Normalized companion of fig_partial_stress_sweep (comp = 'zz') and of
     fig_thermo_pressure_sweep (comp = 'tr'): (a) solvent*, (b) polymer*, (c) total*, all levels."""
     fam, sym = _norm_family(comp)
     pr, dp = _norm_symbols(None)
@@ -5253,7 +5253,7 @@ def _matter_mask(cfg, D, comp='zz', thr=0.05):
 
 
 def _final_overlay(ax, cfg, R, levels, get_stack, ref_stack, ylabel, title, matter_only=False):
-    """Sweep overlay of FINAL plateau states (colour = level, 95 % bands) + the
+    """Sweep overlay of FINAL plateau states (color = level, 95 % bands) + the
     reference (dashed black).  get_stack(L) -> per-snapshot stack or None.
     matter_only=True blanks the vacuum bins (see _matter_mask)."""
     zx = zn(R, R['z'])
@@ -5309,7 +5309,7 @@ def fig_network_stress_sweep(cfg, R, levels):
 
 def fig_thermo_pressure_sweep(cfg, R, levels):
     """P_th = -(1/3) tr(sigma^t) evolution, all levels overlaid (faint -> bold), reference dashed.
-    With cfg.PARTIAL_NORM = 'share' the normalised solvent | polymer | total traces follow
+    With cfg.PARTIAL_NORM = 'share' the normalized solvent | polymer | total traces follow
     (sweep_thermo_pressure_evolution_norm, 2026-10-06)."""
     if not any(_tr3(L['stress'], 't') is not None for L in levels):
         print('thermodynamic-pressure sweep figure skipped (sigmaxx / sigmayy files missing)')
@@ -5346,7 +5346,7 @@ def fig_osmotic_pressure_sweep(cfg, R, levels):
 
 def fig_partial_stress_sweep(cfg, R, levels):
     """(a) solvent partial, (b) polymer partial, (c) total sigma_zz evolutions, all levels.  With
-    cfg.PARTIAL_NORM = 'share' the normalised version follows (sweep_partial_stress_evolution_norm,
+    cfg.PARTIAL_NORM = 'share' the normalized version follows (sweep_partial_stress_evolution_norm,
     2026-10-06)."""
     fig, axes = plt.subplots(1, 3, figsize=(25, 6.5), constrained_layout=True)
     fig.suptitle(f'Partial and total $\\sigma_{{zz}}$ evolution, all levels  |  {cfg.sim_name}',
@@ -5733,7 +5733,7 @@ def fig_reservoir_normal_stress(cfg, R, L):
     reservoirs (feed dashed, permeate dotted), with P_bath; (b) plateau-mean z-profiles of the
     three components (solid) over the reference (thin dashed).  The reservoirs are the in-situ
     control: a fluid must read P_bath in all three components through the whole hold, so a
-    lateral drift there is a box / normalisation artefact, while a lateral rise confined to the
+    lateral drift there is a box / normalization artifact, while a lateral rise confined to the
     gel is network stress -- the sigma'_xx of G_comp = (M/2)(1 - sigma'_xx/sigma'_zz)."""
     if _is_perm(L):
         print('reservoir normal-stress figure: compression holds only')
@@ -5787,7 +5787,7 @@ def fig_reservoir_normal_stress(cfg, R, L):
 
 
 def fig_reservoir_normal_stress_sweep(cfg, R, levels):
-    """Plateau increments of sigma^t_xx, yy, zz from the reference, normalised by the gel's
+    """Plateau increments of sigma^t_xx, yy, zz from the reference, normalized by the gel's
     Delta sigma^t_zz, vs strain: gel interior (filled: = sigma'_lat/sigma'_zz) and the solvent
     reservoirs (hollow: feed squares, permeate triangles -- must sit at 0), plus the implied
     G_comp/M = (1 - sigma'_lat/sigma'_zz)/2 per level (right panel) against G_REF / M_net of
@@ -6534,7 +6534,7 @@ def fig_wet_pistons(cfg, R, L):
 # ---------------------------------------------------------------------------
 def mass_plane_thickness(z, Nc, q):
     """Separation of the planes below which the fractions q and 1 - q of the polymer mass lie, one value per row of
-    Nc (snapshots x bins, per-bin polymer counts on the bin centres z); the cumulative count is linear inside a bin."""
+    Nc (snapshots x bins, per-bin polymer counts on the bin centers z); the cumulative count is linear inside a bin."""
     z = np.asarray(z, float)
     Nc = np.atleast_2d(np.asarray(Nc, float))
     bw = float(z[1] - z[0])
@@ -7327,7 +7327,7 @@ def _dphi_box(D):
 def fig_perm_volfrac_evolution(cfg, R, P):
     """phi_s evolution over the drive (cividis, final bold; zero-flux reference dashed):
     (a) mass fraction from every density snapshot, (b) the lambda-calibrated Voronoi
-    fraction on the tessellated frames, each with its own colour bar (2026-09-24; the
+    fraction on the tessellated frames, each with its own color bar (2026-09-24; the
     raw Voronoi panel is kept only when no calibration artifact exists).  The box gives
     the steady drop across the gel, feed face - permeate face (perm_dphi: a fit over every
     interior bin, drawn in red; 2026-11-12), and the in-gel mean change from the reference.
@@ -7510,7 +7510,7 @@ def fig_perm_flux(cfg, R, P):
                 axN.plot(n_st[cw], sl * n_st[cw] + ic, '--', color=WONG['vermillion'], lw=2,
                          label=f"single fit $\\rightarrow$ $Q$ = {sig(NS['slope_all'])}")
                 if np.isfinite(NS.get('lo', np.nan)):
-                    # the primary Q interval drawn as the cone of lines through the centre of the steady window
+                    # the primary Q interval drawn as the cone of lines through the center of the steady window
                     sc = float(np.mean(n_st[cw]))
                     nc = float(np.mean(n_val[cw] - n_val[0]))
                     k = NS['rho0'] * cfg.dt_lj                     # Q (sigma^3/tau) -> beads per step
@@ -7547,7 +7547,7 @@ def _perm_qs_panel(ax, cfg, P, n_st, n_val, tag='d'):
     reservoir solvent density, A_pist the piston area.  The count carries a thermal jitter
     of tens of beads per sample against a drift of about one bead per sample, so dN_s/dt is
     a least-squares slope over a window of cfg.q_win_steps, never a point difference: the
-    line is that window slid along the series (neighbouring points share data), the markers
+    line is that window slid along the series (neighboring points share data), the markers
     are the non-overlapping windows (independent).  Dashed: the steady value Q_N/A that
     panel (b) gives, with its interval.  Band / error bars: the interval of each window's
     fit (_slope_ci) -- how well that window's slope is measured, i.e. the counting jitter
@@ -7828,7 +7828,7 @@ def perm_forcing(cfg, area=None):
                 dpm = rolling_mean(dpm, int(cfg.PERM_FORCING_SMOOTH))
             after = stm > t0
             n_ss = max(int(0.25 * after.sum()), 4)
-            dp_ss = float(np.mean(dpm[after][-n_ss:]))            # the steady measured dP normalises the weights
+            dp_ss = float(np.mean(dpm[after][-n_ss:]))            # the steady measured dP normalizes the weights
             if dp_ss > 0 and after.sum() >= 4:
                 # the deck logs the reservoir pressures from the production start, i.e. after the ramp, so the
                 # reservoir dP during the ramp is unobserved: it is taken to rise linearly from 0 at the ramp start
@@ -7898,7 +7898,7 @@ def load_perm_disp(cfg, R, P):
 
 def _half_edge_hi(z, n):
     """z at which the count profile n(z) falls through half its bulk (median) value on the high-z side, linearly
-    interpolated between bin centres; None when the profile has no such edge."""
+    interpolated between bin centers; None when the profile has no such edge."""
     if n.max() <= 0:
         return None
     h = 0.5 * float(np.median(n[n > 0.5 * n.max()]))
@@ -8849,7 +8849,7 @@ def perm_reconcile(cfg, R, P, verbose=True):
 
 def _sliding_flux(n_st, n_val, w, dt, norm, ci, ncen=400):
     """q(t) from a bead count: least-squares slopes of n_val over windows of w steps, x norm.  Returns
-    (cen, q, half) for the window slid along the series (ncen centres, each a full window) and
+    (cen, q, half) for the window slid along the series (ncen centers, each a full window) and
     (ce, sl, sh) for the non-overlapping windows; half-widths from _slope_ci."""
     n_st, n_val = np.asarray(n_st, float), np.asarray(n_val, float)
     cen = np.linspace(n_st[0] + 0.5 * w, n_st[-1] - 0.5 * w, ncen) if n_st[-1] - n_st[0] > w else np.array([])
@@ -9031,8 +9031,8 @@ def fig_perm_reconcile(cfg, R, P):
 
 
 def fig_perm_frozen(cfg, R, P):
-    """(2026-11-07; superseded in the notebook by fig_perm_stages / fig_perm_reconcile) the frozen-network flux stage -- (a) N_permeate(t) through the drive (grey) and the frozen
-    interval (colour) with the window slopes, (b) kappa live vs frozen per estimator with CIs."""
+    """(2026-11-07; superseded in the notebook by fig_perm_stages / fig_perm_reconcile) the frozen-network flux stage -- (a) N_permeate(t) through the drive (gray) and the frozen
+    interval (color) with the window slopes, (b) kappa live vs frozen per estimator with CIs."""
     F = P.get('frozen')
     if F is None:
         print('frozen-network figure skipped (no _f files)')
@@ -9108,7 +9108,7 @@ def fig_perm_Dc(cfg, R, P, F=None):
     """D_c figure: (a) the deformation (u_z - u_0)(zeta, t)/L_0 of the snapshots, (b) data + the
     permeation consolidation model (D_c), (c) the feed-face displacement u_F(t) from the
     thickness trace with the exact zero-IC series and the profile fit's own u(1, t).
-    F (2026-11-07): a fit other than the drive's -- the UNLOAD fit (fig_perm_Dc_unload), labelled as the re-swelling."""
+    F (2026-11-07): a fit other than the drive's -- the UNLOAD fit (fig_perm_Dc_unload), labeled as the re-swelling."""
     F = P.get('Dc') if F is None else F
     if F is None:
         print('D_c figure skipped (no fit)')
@@ -9702,7 +9702,7 @@ def add_perm_chempot(cfg, R, P, verbose=True):
 
 
 def _mu_cell_frame(ax, R, P, pr, fs_region=19, fs_plate=15):
-    """The permeation cell behind a profile, as lib/manuscript.py draws it (feed on the left under FLIP_Z): gel grey,
+    """The permeation cell behind a profile, as lib/manuscript.py draws it (feed on the left under FLIP_Z): gel gray,
     reservoirs blue, pistons dotted at their mean plane over the stage `pr` (a faint band over their travel), support
     solid, and the slab that is NOT sampled next to each piston hatched: from the piston plane to the edge of the
     outermost bin that is drawn (r_c from the plane, plus what the piston swept during the window).

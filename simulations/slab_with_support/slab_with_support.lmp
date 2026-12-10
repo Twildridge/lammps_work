@@ -404,7 +404,7 @@ variable box_lz equal lz
 # ========== NPT Equilibration ==========
 #if "${is_restart} == 0" then "reset_timestep 0"
 # aniso: barostat x, y, z INDEPENDENTLY to press_target (σxx=σyy=σzz=P), box
-# aspect ratio free. This is the free-swelling-in-a-bath analogue — each face is
+# aspect ratio free. This is the free-swelling-in-a-bath analog — each face is
 # held at the bath pressure with no imposed coupling, so the gel relaxes to its
 # own equilibrium shape instead of being locked to the data file's tall aspect
 # ratio (which is what `iso` did: it controls only the mean pressure and freezes

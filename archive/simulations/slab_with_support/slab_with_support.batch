@@ -42,7 +42,7 @@ SEED=12345          # RNG seed for create_velocity / langevin. Change this to te
 # sig_p,xx = sig_p,yy = 1.0185 * sig_p,zz because the WCA piston sheet carries ~2.8
 # eps/sigma^2 of wall tension that the aniso barostat makes the gel absorb; the
 # 2M-step trial (job 54220423) with the sheet transparent gave 1.0005.  Set to 0
-# to restore the old behaviour.
+# to restore the old behavior.
 export PISTON_TRANSPARENT=1
 
 # Navigate to the scripts directory

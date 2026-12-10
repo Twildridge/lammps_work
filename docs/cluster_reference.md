@@ -67,7 +67,7 @@ With all three in place (steps/s / SU per 1 M steps):
 | 5 (354 k atoms) | 362 / 98 | 710 / 200 | **893 / 239** | 753 / 378 | 849 / 670 |
 | 15 (660 k atoms) | 189 / 188 | 368 / 387 | 460 / 463 | **501 / 567** | 537 / 1059 |
 
-The setup before that (4 nodes, map-by node, cutoff 5.0) ran the 5-bead gel at 236 steps/s for 604 SU per 1 M steps. Repeat spread at 3 to 6 nodes is 20-30 %, because node placement differs between jobs, so neighbouring node counts are ties.
+The setup before that (4 nodes, map-by node, cutoff 5.0) ran the 5-bead gel at 236 steps/s for 604 SU per 1 M steps. Repeat spread at 3 to 6 nodes is 20-30 %, because node placement differs between jobs, so neighboring node counts are ties.
 
 - 6 nodes is the production default (`--nodes=6 --ntasks-per-node=128 --cpus-per-task=1 --mem=0`).
 - 1 node is the cheapest per step (2.4x fewer SUs than 6 nodes for the 5-bead gel) and suits anything not on the critical path. 4 nodes is the compromise: `lsbatch --nodes=4 <file>.batch`.

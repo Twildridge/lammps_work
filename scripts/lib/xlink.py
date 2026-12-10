@@ -114,7 +114,7 @@ def strands_from_bonds(typ, bi, bj):
     return np.array(A, int), np.array(Bq, int), np.array(N, int), deg, paths
 
 
-def analyse(traj, f_target=None, max_frames=None):
+def analyze(traj, f_target=None, max_frames=None):
     """Crosslinker-fluctuation statistics of one trajectory (see the module docstring) -> dict, or None
     when the file is absent / holds fewer than 3 usable frames."""
     traj = Path(traj)
@@ -165,7 +165,7 @@ def analyse(traj, f_target=None, max_frames=None):
         n_xlink=int(isx.sum()), n_xlink_full=len(xi), n_strands=len(a),
         deg_hist=np.bincount(deg[isx]), nbonds=np.bincount(nb), nb_mean=float(np.mean(nb)), bond_len=float(blen),
         Gamma=float(Gamma), Gamma_ci=_boot(dR2, Rbar2), Gamma_ph=2.0 / (f - 2),
-        Gamma_ax=dR2_ax.mean(axis=0) / (Rbar2.mean() / 3.0),          # per-axis fluctuation, same normalisation
+        Gamma_ax=dR2_ax.mean(axis=0) / (Rbar2.mean() / 3.0),          # per-axis fluctuation, same normalization
         dR2=float(dR2.mean()), Rbar=float(d_nn), R_rms=float(np.sqrt(R2.mean())),
         lindemann=float(np.sqrt(u2_ax.sum(axis=1).mean()) / d_nn), lindemann_ph=np.sqrt(f - 1.0) / (f - 2),
         u2_ax=u2_ax.mean(axis=0),
@@ -206,7 +206,7 @@ def frozen_fraction(X, q=None, groups=None):
     """Single-bead frozen fraction f_s(q) (the non-ergodicity / Lamb-Mossbauer factor of the self
     intermediate scattering function): f_s(q) = < |<exp(i q.u_j)>_t|^2 >_j, u_j the bead's displacement
     about its mean position, averaged over the three box axes; the finite-frame bias of the time mean is
-    removed.  f_s -> 1: beads are localised on the scale 2 pi/q (a fixed frame at that scale); f_s -> 0:
+    removed.  f_s -> 1: beads are localized on the scale 2 pi/q (a fixed frame at that scale); f_s -> 0:
     they explore more than that scale (the structure at that scale is thermally renewed).  A harmonic
     solid follows exp(-q^2 <u^2>_axis).  Works for ordered and random networks alike (no Bragg sampling).
     groups: {name: boolean mask over atoms} -> one curve each."""
@@ -277,7 +277,7 @@ def network_modes(traj, max_frames=None, map_half=11.0, map_thick=3.0):
     keys = list(amp)
     corr = np.corrcoef(np.array([amp[k] for k in keys]))
 
-    # the map: mean positions in a slab, thin along y, centred on the gel
+    # the map: mean positions in a slab, thin along y, centered on the gel
     M = X.mean(axis=0)
     cen = np.median(M[isx], axis=0)
     xi = float(np.linalg.norm(Rbar, axis=1).mean())
@@ -320,5 +320,5 @@ def report_modes(S, label=''):
 
 
 def mesh_frozen(S, k='bead'):
-    """f_s at q = 2 pi / (mean chord): the share of beads still localised on the mesh scale."""
+    """f_s at q = 2 pi / (mean chord): the share of beads still localized on the mesh scale."""
     return float(np.interp(2 * np.pi / S['Rbar'], S['fq']['q'], S['fq'][k]))

@@ -621,7 +621,7 @@ Generated tetrahedral gel slab (isolated, include_walls=False):
   Total bonds: 108864
   Output: ../../lammps_data_files_local/slab_support_5beads_tall_rho04_nowalls.data
 
-## 2026-10-11  lammps_data_files_local reorganised + two density renames
+## 2026-10-11  lammps_data_files_local reorganized + two density renames
 Catalog: lammps_data_files_local/README.md (active files at the top level, obsolete lineages in archive/<date>_<lineage>/).
 Renamed (the generator's nominal density was wrong in the name):
   slab_support_5beads_tall_rho04_new_03_nowalls.data -> slab_support_5beads_square_rho10_nowalls.data   (rhoSolv = 1.0)

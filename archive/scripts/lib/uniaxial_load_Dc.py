@@ -67,8 +67,8 @@ def fit_Dc(cfg, R, disp, free_offset=False):
     took (0 for the top-only drive of runs before 2026-09-18, 1/2 for the symmetric
     drive since).  Only the affine end state / plotted IC depend on f_sup: the fit
     itself models the hold-referenced u_dat with both faces pinned, so the odd-mode
-    (centre-symmetric) expansion is the same in both cases -- the symmetric drive
-    just makes the hold-onset state actually symmetric about the gel centre.
+    (center-symmetric) expansion is the same in both cases -- the symmetric drive
+    just makes the hold-onset state actually symmetric about the gel center.
 
     The snapshots are ave/chunk block averages over the whole output interval, so each
     mode's decay is averaged over that window (DC_WINDOW_AVG, 2026-10-03); F['W'] is the
@@ -82,7 +82,7 @@ def fit_Dc(cfg, R, disp, free_offset=False):
     stress-trace D_c (fit_Dc_stress) is the independent check load_level prints next to it.
 
     free_offset (2026-10-09, fig_v0_check): project the per-snapshot rigid translation out of the data
-    and the modes (centre both over the fit bins) -- algebraically the fit of the STRAIN PDE
+    and the modes (center both over the fit bins) -- algebraically the fit of the STRAIN PDE
     d eps/dt = D_c d2 eps/dz2, in which the barycentric velocity v0(t) = phi_s v_s + phi_p v_p
     (uniform in z) has dropped out, against the displacement fit above, whose modes fix v0(t)
     through the pinned-face boundary conditions."""
@@ -449,13 +449,13 @@ def _unload_trace_panel(cfg, axe, F, Uf, S):
 #  Fit: D_c piecewise constant over DC_TV_BINS equal time bins of the identifiable window (the first
 #  DC_TV_TAU1 tau_1), theta(t) its running integral, amplitudes A_k shared by all snapshots (linear least
 #  squares inside the residual), log D_k by least squares with standard errors from the Jacobian.  A free
-#  theta_i per snapshot (at the fitted amplitudes) is drawn behind it as the unregularised reading; a
+#  theta_i per snapshot (at the fitted amplitudes) is drawn behind it as the unregularized reading; a
 #  monotone-pooled version of those theta_i was tried first and its flat runs made d theta/dt useless.
-#  Window averaging of the snapshots is not modelled here: each snapshot is placed at its window centre.
+#  Window averaging of the snapshots is not modeled here: each snapshot is placed at its window center.
 # ---------------------------------------------------------------------------
 def _theta_free(Wm, Y, lam, A, theta0, th_hi):
     """per-snapshot diffusion time at FIXED amplitudes (bounded Brent) with its standard error from the model's
-    sensitivity to theta_i -- the unregularised reading drawn as dots behind the piecewise fit"""
+    sensitivity to theta_i -- the unregularized reading drawn as dots behind the piecewise fit"""
     theta = np.asarray(theta0, float).copy(); se = np.empty(len(Y))
     for i in range(len(Y)):
         def r(th, i=i):

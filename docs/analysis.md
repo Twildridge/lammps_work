@@ -107,11 +107,11 @@ Two `uni.Config` knobs control the figure style of the three two-piston notebook
 
 Under permeation `P_ref` and `ΔP` are the applied permeate pressure and the feed − permeate difference. In compression they are `P_BARO` and the level's plateau load-piston increment `dP_pist`. The shares come from the partial stresses alone, with no mass or volume fractions. This is the form of Marioni's partial-`P_zz` figure but it does not reproduce his end points (perm_3: solvent* 0.50 → 0.38 and polymer* 0.49 → 0.61 from the feed face to the support face); see the Notes cells.
 
-The normalised trace figure (`fig_thermo_pressure_norm`) also carries the guide `ΔP_th = (4/3)(G/M) ΔP_ext`. This is the drop of the total `P_th` from the feed reservoir's value at the feed face to the permeate side when the lateral stresses carry `(M − 2G)/M` of the axial load; in a compression hold it is a flat `1 − 4G/3M`. One guide is drawn per G estimate: `G_REF` (the shear notebooks' 0.2) and `G_COMP_REF` (the compression holds' lateral-stress value, about 0.05). Both default to `None`. `M` is the run's own primary estimate, or `M_REF` if set. `calibration_analysis.ipynb` ends with this figure drawn from perm_3 through its own `uni.Config`, as the input to the `P_CAL_MODE` question.
+The normalized trace figure (`fig_thermo_pressure_norm`) also carries the guide `ΔP_th = (4/3)(G/M) ΔP_ext`. This is the drop of the total `P_th` from the feed reservoir's value at the feed face to the permeate side when the lateral stresses carry `(M − 2G)/M` of the axial load; in a compression hold it is a flat `1 − 4G/3M`. One guide is drawn per G estimate: `G_REF` (the shear notebooks' 0.2) and `G_COMP_REF` (the compression holds' lateral-stress value, about 0.05). Both default to `None`. `M` is the run's own primary estimate, or `M_REF` if set. `calibration_analysis.ipynb` ends with this figure drawn from perm_3 through its own `uni.Config`, as the input to the `P_CAL_MODE` question.
 
 #### `uniaxial_compression_single.ipynb` and `uniaxial_compression_sweep.ipynb`
 
-The single notebook analyses one applied-strain level: a single-level run, or one level picked out of a sweep (`LEVEL = "0.15"`). The sweep notebook overlays every level (colour = level, reference dashed) and adds M, G, D_c and κ against applied strain and the stress–strain curve. `COMP_LEVELS` must match the strings of `COMPRESSIONS` in the batch file (they are the file tags `_c<level>` / `_u<level>`). Per-level numbers come from the same `load_level` in both notebooks, so the two cannot disagree.
+The single notebook analyzes one applied-strain level: a single-level run, or one level picked out of a sweep (`LEVEL = "0.15"`). The sweep notebook overlays every level (color = level, reference dashed) and adds M, G, D_c and κ against applied strain and the stress–strain curve. `COMP_LEVELS` must match the strings of `COMPRESSIONS` in the batch file (they are the file tags `_c<level>` / `_u<level>`). Per-level numbers come from the same `load_level` in both notebooks, so the two cannot disagree.
 
 **Inputs and sync.** `Config(mode="compression")` points the sync at `lammps_runs/uniaxial_compression` (`two_pist=True` is the default) and pulls the stress and density profiles, including the `sigmaxx_*` / `sigmayy_*` profiles, and the `piston_pressure`, `permeation` and `pressure_reservoirs` files. The pair/bond dumps are not needed. The load piston is "the piston": its force is the network load, and the piston files carry it in the first value column (`[load | feed | perm]`).
 
@@ -119,7 +119,7 @@ The single notebook analyses one applied-strain level: a single-level run, or on
 
 - Strain diagnostic and the displacement profile (`fig_strain`, `fig_disp_profile[_sweep]`).
 - Solvent volume fraction: mass fraction, Voronoi and λ-calibrated Voronoi, reference against compressed (`fig_volfrac`).
-- Total σ_zz, σ_xx, σ_yy evolution normalised by the bath pressure `P_BARO` (1.5).
+- Total σ_zz, σ_xx, σ_yy evolution normalized by the bath pressure `P_BARO` (1.5).
 - Solvent and polymer partial stress with the total superimposed.
 - Network stress σ′_zz, σ′_xx, σ′_yy from the Terzaghi split, in the reference and final equilibrated states only, with 95 % bands. No evolution curves are drawn because p_pore is not uniform while the gel consolidates, so subtracting one reservoir value is valid only once equilibrated.
 - Reservoir normal-stress check (figure 5b, below).
@@ -139,9 +139,9 @@ The summary prints the plates over the level (support, load piston, feed and per
 
 **Moduli.** `M_network` is the plateau-averaged interior network-stress increment from the ε = 0 reference divided by the strain. `M_piston` is the load-piston pressure over the drift-tested block-bootstrap plateau window, as an increment, divided by the strain. The strain is the network's own (`M_STRAIN = 'disp'`, the slope of the steady displacement profile u_z(Z)), and its CI is added in quadrature. `RELAX_SYS = True` fits an exponential tail to the hold and reports the unrelaxed stress as a systematic δ_sys on M.
 
-**Reservoir normal-stress check (figure 5b, `fig_reservoir_normal_stress[_sweep]`).** The figure shows σᵗ_xx, σᵗ_yy and σᵗ_zz over the hold in the gel interior and in the two solvent reservoirs (per-snapshot piston-tracking masks, the pore-baseline windows), as plateau increments from the ε = 0 reference. The reservoirs are the in-situ control: a fluid must stay at P_bath in every component. A lateral rise confined to the gel is therefore network stress (σ′_xx; the box quotes G_comp/M = ½(1 − σ′_xx/σ′_zz)), while a lateral drift in the reservoirs would be a box or normalisation artefact.
+**Reservoir normal-stress check (figure 5b, `fig_reservoir_normal_stress[_sweep]`).** The figure shows σᵗ_xx, σᵗ_yy and σᵗ_zz over the hold in the gel interior and in the two solvent reservoirs (per-snapshot piston-tracking masks, the pore-baseline windows), as plateau increments from the ε = 0 reference. The reservoirs are the in-situ control: a fluid must stay at P_bath in every component. A lateral rise confined to the gel is therefore network stress (σ′_xx; the box quotes G_comp/M = ½(1 − σ′_xx/σ′_zz)), while a lateral drift in the reservoirs would be a box or normalization artifact.
 
-The sweep version normalises the increments by the gel's Δσᵗ_zz per level and plots the implied G_comp/M against `G_REF`/M_net. On run 7 the reservoirs read 0 within ±0.003 at every level while the gel's lateral increment is 0.77–0.97 of the axial one, so the compression lateral stress is real network stress.
+The sweep version normalizes the increments by the gel's Δσᵗ_zz per level and plots the implied G_comp/M against `G_REF`/M_net. On run 7 the reservoirs read 0 within ±0.003 at every level while the gel's lateral increment is 0.77–0.97 of the axial one, so the compression lateral stress is real network stress.
 
 ##### D_c from the unload (free re-swelling)
 
@@ -303,7 +303,7 @@ The same knob applies to `add_volume_fractions` in the compression notebooks.
 
 The same frames feed `lib/psd.py` (`uni.add_perm_psd`, `fig_perm_psd`): the geometric, probe-accessible porosity per bin (`PSD_R_PROBE` = 0.5 σ) and the pore-size distribution by the Gelb–Gubbins largest-included-sphere covering (cKDTree distance field on a grid, one Euclidean distance transform per radius level), reference against steady state, with `ξ = √κ` printed next to the geometric mean pore diameter.
 
-The remaining state figures are `fig_perm_pistons`, `fig_total_stress` (normalised by P_perm), `fig_partial_stress` and `fig_thermo_pressure`.
+The remaining state figures are `fig_perm_pistons`, `fig_total_stress` (normalized by P_perm), `fig_partial_stress` and `fig_thermo_pressure`.
 
 #### `isotropic_compression_single.ipynb` and `isotropic_compression_sweep.ipynb`
 
@@ -399,7 +399,7 @@ When a source is missing the chain falls back in that order. The chosen strain's
 - The hold-referenced `disp_z_polymer` is pinned to the single `displace/atom` snapshot at the hold onset, so every block carries the same static 0.04–0.09 σ pattern (block 1 against block 10 correlation 0.96–1.00 in sweep 55082229). A model A_k(1 − e^{−t/τ_k}) can absorb a constant only by sending D_c to the top of its bounds.
 - Nothing is left to relax by the first block. The 5000-step series (tracking-slab strain, σ_xz) are at their plateau in the first 25 τ of every hold, and the first displacement block differs from the late mean by at most 0.02 σ, against the 0.2–0.6 σ ramp lag a Tanaka–Fillmore D_c of 0.03–0.1 would leave.
 - In the two-fluid picture a transverse network mode whose wavelength exceeds the screening length (≈ √κ_D ≈ 0.5 σ) carries the solvent with it and relaxes at the Kelvin–Voigt rate G/η_s ≈ 0.1 τ⁻¹, the same for every mode, not diffusively. Pure shear changes no volume and generates no pore pressure, so κ does not enter.
-- The D_c figures of the periodic plate runs shear_1 / shear_2 show the same static pattern at ±2.5–2.8 σ and are an artefact. `simple_shear_plates.lmp` zeroes the angular momentum of polymer + solvent every 100 steps (`fix momentum … angular`) during the drive and the hold, which removes most of the interior shear rate each time, leaves the interior nearly unstrained at the halt (2.7 of 3.0 σ missing at ẑ = 0.25) and lets it catch up before the first 900k-step block. The two-piston decks zero linear momentum only, and shear_3 (same gel, same ramp) shows no lag.
+- The D_c figures of the periodic plate runs shear_1 / shear_2 show the same static pattern at ±2.5–2.8 σ and are an artifact. `simple_shear_plates.lmp` zeroes the angular momentum of polymer + solvent every 100 steps (`fix momentum … angular`) during the drive and the hold, which removes most of the interior shear rate each time, leaves the interior nearly unstrained at the halt (2.7 of 3.0 σ missing at ẑ = 0.25) and lets it catch up before the first 900k-step block. The two-piston decks zero linear momentum only, and shear_3 (same gel, same ramp) shows no lag.
 
 **Fine-cadence hold file (`fit_Dc_fine`, `fig_Dc_fine[_sweep]`).** For runs that write the fine file, `fit_Dc_fine` forms the lag still to relax, [u_late(ẑ) − u(ẑ, t)]/L, where u_late is the plateau of the coarse `_cum` file so that the onset snapshot cancels. It projects the lag per snapshot on sin(2πkẑ), k = 1..`DC_FINE_N_MODES` (3), fits each amplitude with A_k e^{−t/τ_k} + c_k over the hold, and reports τ_k, the diffusive reading D_c,k = L²/(4π²k²τ_k) (equal for every k if diffusive) and the one-time reading 1/τ₁ = G/η_s. A joint one-D_c fit and a joint one-τ fit are compared by residual (`pref`). On synthetic data both readings recover their inputs to 1 % and the preference is unambiguous either way.
 
@@ -413,7 +413,7 @@ Named `cross_deck_comparison.ipynb` until 2026-11-22. It opens with the figures 
 
 `lib/manuscript.py` finishes a figure after its library has drawn it. `ms.capture()` holds back the library's `plt.show()`; `ms.finish(fig, name, text, size, fonts, limits, legends, style)` applies the cell's edits and the global settings of `ms.set_style` (font, sizes per kind of text, line-width and marker scales, grid, title switches, dpi, formats, output folder) and saves to `flow_data_local/plots/manuscript/`. Every piece of text has a key (`suptitle`, `ax0.xlabel`, `ax0.legend.2`, `ax1.text.0`, `fig.text.0`); `ms.print_text(fig)` lists them. In a cell's `TEXT` dict a string replaces the text, `''` removes it and `None` keeps the library's wording, which is the setting for text that carries a fitted number.
 
-The frozen-pore fraction Φ is the void persistence of `lib/screen_voids.py`: a grid point is a pore in a frame when no polymer bead centre lies within the probe radius, and Φ is the share of the pore pattern that stays in place over the window (0 renewed, 1 permanent). `cl.load_void_persistence` runs it on each gel's compression reference trajectory (16 frames, 750 τ) and caches the result under `raw_data/chain_length/void_persistence/`. At a probe radius of 1 σ: rot45 5-bead 0.05, rot45 15-bead 0.04, random 5-bead 0.31, random 10-bead 0.07.
+The frozen-pore fraction Φ is the void persistence of `lib/screen_voids.py`: a grid point is a pore in a frame when no polymer bead center lies within the probe radius, and Φ is the share of the pore pattern that stays in place over the window (0 renewed, 1 permanent). `cl.load_void_persistence` runs it on each gel's compression reference trajectory (16 frames, 750 τ) and caches the result under `raw_data/chain_length/void_persistence/`. At a probe radius of 1 σ: rot45 5-bead 0.05, rot45 15-bead 0.04, random 5-bead 0.31, random 10-bead 0.07.
 
 The cross-deck cells that follow are skipped when no permeation deck is loaded; since 2026-12-07 the live drive `random_10b_wide_perm_1` is. The frozen-reference run `random_10b_wide_perm_fref_1` is left out: a frozen network's stress is a single instant's value, so its profiles are about 50 times rougher from bin to bin than a live run's (0.077 against 0.0014 in total stress).
 
@@ -435,7 +435,7 @@ Run 7 + perm_3 + the unload of the `_andrelax` run: the two decks agree on σ′
 
 ##### Opening figures (permeation deck only)
 
-`cmp.fig_thermo_pressure_norm` draws the permeation notebook's normalised thermodynamic-pressure figure with its two `ΔP_th = (4/3)(G/M) ΔP_ext` guides (`G_REF` = 0.2 from the shear decks, `G_COMP_REF` = 0.05 from the compression holds, both set in the notebook's deck Config) and copies the PNG into the comparison folder.
+`cmp.fig_thermo_pressure_norm` draws the permeation notebook's normalized thermodynamic-pressure figure with its two `ΔP_th = (4/3)(G/M) ΔP_ext` guides (`G_REF` = 0.2 from the shear decks, `G_COMP_REF` = 0.05 from the compression holds, both set in the notebook's deck Config) and copies the PNG into the comparison folder.
 
 `cmp.fig_solvent_measures` recasts the permeation notebook's volume-fraction figure (7a) as concentration:
 
@@ -445,7 +445,7 @@ Run 7 + perm_3 + the unload of the `_andrelax` run: the two decks agree on σ′
 - The reservoirs are trimmed to `CONC_MARGIN` (5) σ; on the feed side they run up to the piston.
 - Panel (b) shows the two other measures minus `φ_s^cal` (`CONC_DIFF_PANEL`).
 
-The deck Config runs the PSD pass with `PSD_R_PROBE` = 0.45 (the permeation notebook uses 0.5), and `load_deck` calls `uni.add_perm_psd` when `PSD_ENABLE` is set. The reason for 0.45: `psd.py` measures the grid distance from the bead surface, `d = r_nn − σ_bead/2`, and calls a point void when `d ≥ r_probe`, so the probe's centre must clear a polymer bead centre by 0.5 + `r_probe` σ. With 0.5 that is 1.0 σ, the LJ zero-crossing. A thermal solvent bead at kT = ε reaches `U_LJ(r) = kT` at r = 0.97 σ, so 0.45 (clearance 0.95 σ) is the solvent-bead-sized probe and 0.5 slightly over-excludes. The choice shifts `ε_g` by a few hundredths, not its gap of about 0.16 below `φ_s^cal`. On perm_3 the interior `φ_s^cal` is 0.39; the mass fraction is 0.42 (+0.03: solvent packed on the polymer that the calibration assigns to the network); `ε_g` is 0.23 (−0.16: the excluded shell); and the feed-reservoir mass fraction is 1.03 (denser solvent under the feed pressure).
+The deck Config runs the PSD pass with `PSD_R_PROBE` = 0.45 (the permeation notebook uses 0.5), and `load_deck` calls `uni.add_perm_psd` when `PSD_ENABLE` is set. The reason for 0.45: `psd.py` measures the grid distance from the bead surface, `d = r_nn − σ_bead/2`, and calls a point void when `d ≥ r_probe`, so the probe's center must clear a polymer bead center by 0.5 + `r_probe` σ. With 0.5 that is 1.0 σ, the LJ zero-crossing. A thermal solvent bead at kT = ε reaches `U_LJ(r) = kT` at r = 0.97 σ, so 0.45 (clearance 0.95 σ) is the solvent-bead-sized probe and 0.5 slightly over-excludes. The choice shifts `ε_g` by a few hundredths, not its gap of about 0.16 below `φ_s^cal`. On perm_3 the interior `φ_s^cal` is 0.39; the mass fraction is 0.42 (+0.03: solvent packed on the polymer that the calibration assigns to the network); `ε_g` is 0.23 (−0.16: the excluded shell); and the feed-reservoir mass fraction is 1.03 (denser solvent under the feed pressure).
 
 #### Tests
 
@@ -462,7 +462,7 @@ The tests are in `scripts/tests/`.
 
 These are described in `archive/README.md`. Existing runs stay analysable.
 
-- `archive/scripts/uniaxial_compression_one_pist_single.ipynb`, `…_one_pist_sweep.ipynb` and `uniaxial_permeation_one_pist.ipynb` analyse runs of the one-piston decks. Open them from `scripts/`, because their paths assume that folder.
+- `archive/scripts/uniaxial_compression_one_pist_single.ipynb`, `…_one_pist_sweep.ipynb` and `uniaxial_permeation_one_pist.ipynb` analyze runs of the one-piston decks. Open them from `scripts/`, because their paths assume that folder.
 - `archive/scripts/uniaxial_compression_one_pist.ipynb` is the long-form diagnostic notebook. It is still the place for the solvent-phase stress W_s,zz/V_solv diagnostics, the ss/pp pair-virial reconstruction and cross-virial check, the piston–gel contact analysis and the Widom-insertion appendix.
 - `archive/volume_of_mixing.ipynb` computes ΔV_mix(P*) = V_mixed − V_pure_solvent − V_pure_polymer across the pressure sweep (P* = 1.0–2.0) from `box_dimensions_*.dat` files synced from Expanse with `paramiko`. The calibration-sweep analysis supersedes it.
 - `archive/isotropic_compression.ipynb` is the predecessor of the two isotropic notebooks.

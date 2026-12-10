@@ -171,10 +171,10 @@ fi
 
 # Cancel a dependent job as soon as its dependency becomes unsatisfiable rather
 # than leaving it PENDING/DependencyNeverSatisfied, where it counts against the
-# 64-job MaxSubmitJobsPerAccount limit until cancelled by hand.
+# 64-job MaxSubmitJobsPerAccount limit until canceled by hand.
 KILL_DEAD_DEP="--kill-on-invalid-dep=yes"
 
-# sbatch wrapper with retry. Slurm counts a cancelled job against MaxSubmitJobs
+# sbatch wrapper with retry. Slurm counts a canceled job against MaxSubmitJobs
 # until MinJobAge elapses (300 s here), so resubmitting straight after a scancel
 # can bounce off the 64-job limit part-way through a batch. Under `set -e` that
 # aborted the script mid-loop and left a partial batch with no launcher and no

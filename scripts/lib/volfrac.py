@@ -124,7 +124,7 @@ def _frame_bins(box, bin_width):
 # tess keeps every cell's full geometry (~50 kB per cell), so one container over a
 # million-atom frame needs tens of GB.  Above TESS_BLOCK_MIN_N points the frame is
 # tessellated in z-pencils instead: each pencil is its own container holding the pencil's
-# points plus a halo of periodic neighbours in x and y (z stays periodic over the whole box),
+# points plus a halo of periodic neighbors in x and y (z stays periodic over the whole box),
 # and only the volumes of the pencil's own points are kept.  The cells are the same as the
 # single container's as long as no cell reaches further than TESS_HALO sideways.
 TESS_BLOCK_MIN_N = 60000      # at or below this: one periodic container (the original path)

@@ -57,7 +57,7 @@
 #   production.  No `fix rigid` on full-width periodic sheets (see the
 #   slab_with_support periodic-piston note).
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:   read + brief minimize + short Langevin NVT (mobile) with ALL
 #                pistons frozen (setforce 0 0 0, not integrated).
 #   - Phase 1:   NPT-PISTON SETTLE: both wet pistons released at P_feed = P_perm =
@@ -105,9 +105,9 @@
 #                network for frozen_steps -- at the SAME prescribed feed-piston velocity when
 #                Phase 2v ran (kappa_f = q L/dP_meas at an identical flux, so kappa_v/kappa_f =
 #                dP_f/dP_v), at the same applied dP otherwise (vctrl = 0, the pre-2026-11-16
-#                behaviour).  The flux loggers (permeation, permeate_count, pistons, reservoir
+#                behavior).  The flux loggers (permeation, permeate_count, pistons, reservoir
 #                pressures, solvent density + sigma profiles) re-open on files tagged _${nsteps}_f.
-#                The polymer is released again afterwards and the feed piston goes back to
+#                The polymer is released again afterward and the feed piston goes back to
 #                pressure control (Phase 2c may follow).
 #                -var frozen_at ref freezes the network BEFORE the ramp instead (the reference,
 #                undeformed state; the production files are then the frozen-network flux and
@@ -127,7 +127,7 @@
 #                L^2/(pi^2 D_c), and lib/uniaxial.py fits D_c (and M from the recovered
 #                thickness) exactly as for the drive -- the companion of the compression
 #                deck's Phase 2c (uniaxial_compression.lmp), the measurement the
-#                programme trusts for D_c.  Nothing changes for unload = 0.
+#                program trusts for D_c.  Nothing changes for unload = 0.
 #   Deleted relative to uniaxial_permeation_one_pist.lmp (2026-09-16): the piston REPOSITION,
 #   the WCA switch-on and the overlap-relax stages (Phase 2 steps 1, 2, 2.5) and the
 #   z-only NPH Phase 0.5 -- solvent-piston WCA is ALWAYS on here and the pistons
@@ -166,7 +166,7 @@ variable timestep_gentle equal 0.001      # only if a gentle NVT stage is ever r
 #   damp_prod=1.
 # damp_prod: 0 (default) = redefine fz_feed/fz_perm WITHOUT the -C*v term at the
 #   start of Phase 2, so the full dP drives the flow; 1 = keep the damper through
-#   production (the 2026-09-22 behaviour: measured dP ~ dP - 2*C*v*N/A).
+#   production (the 2026-09-22 behavior: measured dP ~ dP - 2*C*v*N/A).
 # damp_ramp (with damp_prod=0; 2026-11-24): 1 (default) = the damper is scaled by 1 - stage/n_ramp
 #   through the dP ramp, so it is whole at the ramp start and gone at the ramp end with no step in
 #   the load; the drive is undamped as before.  0 = dropped at the ramp start (the earlier decks:
@@ -213,7 +213,7 @@ variable phase0_steps index 50000          # Langevin NVT with all pistons froze
 variable n_ramp          index 100         # equal dP stages (-var n_ramp N)         (was 5 x 1000 = 5k steps
 variable ramp_steps      index 10000       # steps held at each stage (-var ramp_steps)  before 2026-09-28)
 variable feed_halt_thick equal 2.0         # halt when feed reservoir <= this (sigma)
-variable feed_frozen_gap index 1.5         # frozen stage (Phase 2d): halt when the feed piston is this close (sigma, bead centres) to the
+variable feed_frozen_gap index 1.5         # frozen stage (Phase 2d): halt when the feed piston is this close (sigma, bead centers) to the
                                           # outermost frozen polymer bead.  The piston-polymer repulsion reaches 1.122, the frozen beads
                                           # cannot give way, and feed_halt_thick measures from the Rg top, 8 sigma below that bead on the
                                           # wide random gel: in job 55987856 the velocity-controlled piston ran into the gel (contact
@@ -621,7 +621,7 @@ run ${phase0_steps}
 unfix lang_p0
 print ">>> Post-Phase-0: T=$(c_mobile_temp)  (press is meaningless with vacuum in the box)"
 
-run 0    # initialise every compute for the prints below
+run 0    # initialize every compute for the prints below
 
 # ----- Diagnostics: gel extent, reservoirs -----
 variable Rg_xx equal c_rg_tensor[1]
@@ -753,7 +753,7 @@ fix out_polymer_com all print ${volume_freq} &
     file output_files/volume_data/polymer_com_${dataname}_${interaction}_${nsteps}.dat screen no
 
 # stress_aniso: polymer partial stress ratios (plot_lammps_log.py stress_anisotropy
-# panel).  NORMALISED BY THE GEL (Rg) VOLUME here, not the box volume as in
+# panel).  NORMALIZED BY THE GEL (Rg) VOLUME here, not the box volume as in
 # slab_with_support -- the box holds vacuum margins.  The ratios xx/zz, yy/zz are
 # what matter (they must stay ~1: the converter inherits an isotropic slab).  The
 # total pressure tensor columns are kept for the plotter but are meaningless (vacuum).

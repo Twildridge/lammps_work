@@ -92,7 +92,7 @@ def isolate(input_file, clearance):
     return atoms, bonds, new_box, masses
 
 
-def summarise(path):
+def summarize(path):
     atoms, bonds, box, _ = apg.parse_lammps_data(path)
     types = {}
     for a in atoms:
@@ -140,7 +140,7 @@ def main():
                    cutoff=args.cutoff, box_buffer=args.box_buffer, axis='z',
                    solvent_delete=args.solvent_delete)
 
-    s = summarise(str(out))
+    s = summarize(str(out))
     n_plate = s['types'].get(4, 0)
     info = {'input_file': str(inp), 'output_file': str(out), 'intermediate_isolated': str(iso),
             'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),

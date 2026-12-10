@@ -161,7 +161,7 @@ python ~/Documents/lammps_work/scripts/lib/plot_lammps_log.py . solvent_box_rho0
 ```
 This writes convergence plots (temperature, pressure and volume against time) to `./output_plots/`. Temperature and pressure should be flat by the end of the run. [analysis.md](analysis.md) describes every analysis script and notebook.
 
-Every other simulation type in the repo, including the hydrogel runs the project is about, uses the same sequence: build a data file, copy it over, edit a `.batch` file, submit, download, analyse.
+Every other simulation type in the repo, including the hydrogel runs the project is about, uses the same sequence: build a data file, copy it over, edit a `.batch` file, submit, download, analyze.
 
 ---
 

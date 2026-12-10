@@ -22,7 +22,7 @@ CLUSTER="$(printf '%s' "${CLUSTER:-$(detect_cluster)}" | tr '[:upper:]' '[:lower
 if [ "$CLUSTER" = unknown ]; then
     # a Mac (dry runs, tests) lands here; so would a cluster this file does not know
     command -v sbatch >/dev/null 2>&1 \
-        && echo "WARNING: lib/site.sh does not recognise this cluster; using the Expanse settings. Set CLUSTER=expanse|pod." >&2
+        && echo "WARNING: lib/site.sh does not recognize this cluster; using the Expanse settings. Set CLUSTER=expanse|pod." >&2
     CLUSTER=expanse
 fi
 

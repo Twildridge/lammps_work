@@ -12,7 +12,7 @@ under `simulations/` and `scripts/`.
 | `simulations/uniaxial_compression_one_pist/` | `simulations/uniaxial_compression_one_pist/` | One-piston axial compression: periodic slab, single velocity-controlled piston + support, aniso-NPH Phase 0, cumulative strain sweep with auto-sized holds. Superseded by **`simulations/uniaxial_compression/`**, which keeps the strain sweep, hold sizing, observables and file conventions but holds both reservoirs at the bath pressure with NPT-pistons (drained consolidation at constant P). Contains the Expanse/Bridges/Pod batch files and `chain_after_slab.batch`. |
 | `simulations/uniaxial_permeation_one_pist/` | `simulations/uniaxial_permeation_one_pist/` | One-piston permeation: force-controlled piston pushing solvent through the slab at constant volume. Superseded by **`simulations/uniaxial_permeation/`** (feed/permeate NPT-pistons, primary flux from the permeate-piston displacement). |
 
-* The runs these decks produced are still analysed by the one-piston notebooks, which
+* The runs these decks produced are still analyzed by the one-piston notebooks, which
   moved to `archive/scripts/` on 2026-10-11 (`uniaxial_compression_one_pist_{single,sweep}.ipynb`,
   `uniaxial_permeation_one_pist.ipynb`, `uniaxial_compression_one_pist.ipynb`) — `lib/uniaxial.py` handles
   one- and two-piston runs alike. Open them from `scripts/` (their paths assume that folder).
@@ -107,7 +107,7 @@ The versions it replaced are kept here as they were at commit `a98f53e`.
 | `isotropic_compression.ipynb` | `scripts/` | Its notebook: the osmotic path K(t) = -V dPi/dV over the whole run (Rg volume) and the drained K from a fit over step-gap-clustered stages. Replaced by `scripts/isotropic_compression_{single,sweep}.ipynb`. |
 | `add_more_plates_to_gel.ipynb` | `scripts/` | The notebook-only converter that put the plates on the box faces and deleted the polymer within 1 sigma of them. Replaced by `scripts/add_more_plates_to_gel.py` + the notebook of the same name. |
 
-* **To analyse a run the old deck produced**, open the archived notebook from
+* **To analyze a run the old deck produced**, open the archived notebook from
   `scripts/` (its paths are relative to that folder).
 * `plot_lammps_log.py` still draws its normal-stress panel when a run directory
   holds `bulk_modulus_plot_data_*.dat`; the new deck does not write that file.

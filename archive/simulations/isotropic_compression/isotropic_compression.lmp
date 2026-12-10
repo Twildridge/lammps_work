@@ -29,7 +29,7 @@
 # box y-range, overlapping front/back).
 #
 # Outputs (continuous across the whole staged run unless noted):
-#   stress_data/bulk_modulus_plot_data_*.dat   Rg-normalised osmotic path (NOT for K)
+#   stress_data/bulk_modulus_plot_data_*.dat   Rg-normalized osmotic path (NOT for K)
 #   stress_data/plate_force_*.dat              net force per plate
 #   stress_data/stress_tensor_{polymer,solvent}_ref_*.dat   ε_vol=0 baseline
 #   stress_data/stress_tensor_{polymer,solvent}_*.dat       per-stage stress (the K data)

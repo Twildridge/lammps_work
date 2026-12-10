@@ -106,7 +106,7 @@ assert np.all(np.isnan(por[Rp['z'] < P['z_mem_lo'] - 3 * cfgp.binWidth])), 'grid
 dm = P['psd']['d_mean'][0]
 assert np.nanmin(dm[P['interior']]) >= 2 * cfgp.PSD_R_PROBE - 1e-9, 'pore diameter below the probe diameter'
 Dc, m, lo, hi = P['psd']['regions']['interior']
-assert abs(np.nansum(m) * cfgp.PSD_DBIN - 1.0) < 1e-6, 'PSD not normalised'
+assert abs(np.nansum(m) * cfgp.PSD_DBIN - 1.0) < 1e-6, 'PSD not normalized'
 if Rp.get('CALIB') is not None:
     assert P['phi_cal'] is not None and P['P_cal'] is not None
     # the pore-pressure ramp: feed baseline above the membrane, permeate baseline below it

@@ -113,7 +113,7 @@ def thermo_means(log_path):
                 press_mean=float(np.mean(out_p)), n_rows=len(out_t))
 
 
-def analyse(run_dir, label=None, block_steps=50000, avg_frac=0.75, log=print):
+def analyze(run_dir, label=None, block_steps=50000, avg_frac=0.75, log=print):
     of = os.path.join(run_dir, "output_files")
     stage_files = sorted(glob.glob(os.path.join(of, "screen_stages_*.dat")))
     if not stage_files:
@@ -229,7 +229,7 @@ def main(argv=None):
     ap.add_argument("--avg-frac", type=float, default=0.75)
     a = ap.parse_args(argv)
     run_dir = os.path.abspath(a.run_dir)
-    res = analyse(run_dir, a.label, a.block_steps, a.avg_frac)
+    res = analyze(run_dir, a.label, a.block_steps, a.avg_frac)
     # Unattended gate (2026-11-13): when <screen dir>/gate_armed exists and this run is the
     # plain-style twin (..._sfoff) of a smoke pair, run the mechanical checks of screen_gate.py;
     # on success that creates <screen dir>/smoke_passed, which the queued production jobs wait for.

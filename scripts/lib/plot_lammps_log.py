@@ -141,7 +141,7 @@ def read_ave_chunk(filepath):
 
     Returns a list of (timestep, coords, values) tuples where:
         timestep : float — the output step
-        coords   : 1-D array of length n_chunks — bin-centre coordinates
+        coords   : 1-D array of length n_chunks — bin-center coordinates
         values   : 2-D array (n_chunks, n_cols) — Ncount, then each property
     """
     frames = []
@@ -981,7 +981,7 @@ def plot_flow_diagnostics(folder, run_id, output):
                 t, z = arr[:, 0], arr[:, 1]
                 ax.plot(t, z, color='purple', lw=1.5, marker='o', markersize=2)
                 ax.set_ylabel('Piston z  (σ)')
-                ax.set_title('Piston centre-of-mass z position', fontsize=9)
+                ax.set_title('Piston center-of-mass z position', fontsize=9)
 
         # ── Solvent flux: N_permeate vs step (permeation) ─────────────────
         elif panel == 'solvent_flux':

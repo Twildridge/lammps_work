@@ -89,7 +89,7 @@ The repo belongs to Dylan's GitHub account (`Twildridge`). Anyone can *download*
 |---|---|
 | `fatal: could not read Username for 'https://github.com'` | Git wanted to ask for your GitHub login but couldn't. This always happens when `lsync` runs from inside Claude Code, since Claude Code can't show password prompts. |
 | `Permission denied (publickey)` | The cluster has no SSH key, or GitHub hasn't been given it yet. |
-| `fatal: Authentication failed` / `403` | GitHub doesn't recognise the login, or you aren't a collaborator yet (see Step 0). |
+| `fatal: Authentication failed` / `403` | GitHub doesn't recognize the login, or you aren't a collaborator yet (see Step 0). |
 
 The fix is an **SSH key**. Think of it as a password file that stays on the cluster: you give GitHub the matching public half once, and from then on every push is accepted with no prompts. Unlike a token, it doesn't expire.
 
@@ -112,7 +112,7 @@ This prints one long line starting with `ssh-ed25519`. Copy the whole line. This
 
 **3. Give the public key to GitHub:**
 - Log in to github.com **as yourself** and open [github.com/settings/ssh/new](https://github.com/settings/ssh/new) (profile picture → **Settings** → **SSH and GPG keys** → **New SSH key**).
-- **Title:** something you'll recognise, such as `Expanse`.
+- **Title:** something you'll recognize, such as `Expanse`.
 - **Key:** paste the line from step 2.
 - Click **Add SSH key**. GitHub may ask for your password or 2FA code first.
 
@@ -148,7 +148,7 @@ Host github.com
 
 Each cluster needs its own key, so repeat these steps on each one. On a Mac they are not needed.
 
-**About the "Committer: … Your name and email address were configured automatically" message:** this is only a warning. The commit still works; it is just labelled with your cluster username (for example `jkapner@login01.expanse.sdsc.edu`). To use your real name instead, run once per cluster:
+**About the "Committer: … Your name and email address were configured automatically" message:** this is only a warning. The commit still works; it is just labeled with your cluster username (for example `jkapner@login01.expanse.sdsc.edu`). To use your real name instead, run once per cluster:
 ```bash
 git config --global user.name "Your Name"
 git config --global user.email "the-email-on-your-github-account"

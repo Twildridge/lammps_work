@@ -20,7 +20,7 @@ import numpy as np
 # PERIODIC BOXES (2026-11-02): the bond-switching code below works on an isolated block
 # by default.  `periodic` = (Lx, Ly, Lz) with 0 for a non-periodic axis (the x/y-periodic
 # slab of periodic_data_file_generator.py passes (box_x, box_y, 0)) makes every strand
-# and repulsion distance a minimum-image distance and the neighbour trees toroidal along
+# and repulsion distance a minimum-image distance and the neighbor trees toroidal along
 # those axes; junctions on a periodic axis have no faces, so none are tethered there.
 # periodic=None leaves the isolated path byte-identical to before.
 # ---------------------------------------------------------------------------
@@ -59,7 +59,7 @@ def _tree(P, periodic):
 # RANDOM f = 4 NETWORK BY BOND SWITCHING (2026-10-25)
 #
 # Wooten-Winer-Weaire bond switching on the crosslink graph of the diamond gel: pick a
-# strand A-B, a neighbour C of A and a neighbour D of B, and replace the strands A-C and
+# strand A-B, a neighbor C of A and a neighbor D of B, and replace the strands A-C and
 # B-D by A-D and B-C.  Every junction keeps its functionality, the strand count and the
 # strand length (beads) are untouched, and the network stays one connected piece (A-B
 # is kept, so C and D stay attached through it).  Enough accepted switches erase the
@@ -73,7 +73,7 @@ def _tree(P, periodic):
 # proposed on the unrelaxed energy of the four strands involved and accepted with a
 # Metropolis rule at a temperature annealed from T_hi to T_lo (in units of the strand
 # energy), the Barkema-Mousseau form of the recipe: early sweeps accept almost every
-# switch (randomisation), late sweeps only the ones that keep strands near r0.  A
+# switch (randomization), late sweeps only the ones that keep strands near r0.  A
 # final stage re-wires every strand longer than max_len * r0 (1.9: 4.3 sigma end-to-end,
 # the four beads then start < 1.1 sigma apart); the few the stretched network will not
 # give up are allowed to 2.45 r0 (beads 1.4 sigma apart: FENE R0 = 1.5 sigma, and the
@@ -90,8 +90,8 @@ def _tree(P, periodic):
 # ---------------------------------------------------------------------------
 
 
-def _strand_energy(x, edges, r0, rep_pairs, rep_cut, w_rep, teth_idx, teth_rel, teth_mask, centre, w_teth, all_rel, w_all, all_w, free_scale, periodic=None, grad=True, r0_strand=None):
-    r0s = r0 if r0_strand is None else r0_strand      # rest length of the strand term (r0 normalises everything)
+def _strand_energy(x, edges, r0, rep_pairs, rep_cut, w_rep, teth_idx, teth_rel, teth_mask, center, w_teth, all_rel, w_all, all_w, free_scale, periodic=None, grad=True, r0_strand=None):
+    r0s = r0 if r0_strand is None else r0_strand      # rest length of the strand term (r0 normalizes everything)
     if free_scale:
         lam = x[-1]; P = x[:-1].reshape(-1, 3)
     else:
@@ -117,13 +117,13 @@ def _strand_energy(x, edges, r0, rep_pairs, rep_cut, w_rep, teth_idx, teth_rel, 
                 np.add.at(G, rep_pairs[m, 1], fr)
                 np.add.at(G, rep_pairs[m, 0], -fr)
     if len(teth_idx):
-        dt = (P[teth_idx] - centre - lam * teth_rel) * teth_mask / r0      # face-normal components only
+        dt = (P[teth_idx] - center - lam * teth_rel) * teth_mask / r0      # face-normal components only
         E += w_teth * np.sum(dt * dt)
         if grad:
             G[teth_idx] += 2.0 * w_teth * dt / r0
             dlam = -2.0 * w_teth * np.sum(dt * teth_rel) / r0
     if w_all > 0:
-        da = (P - centre - lam * all_rel) / r0
+        da = (P - center - lam * all_rel) / r0
         E += w_all * np.sum(all_w[:, None] * da * da)
         if grad:
             G += 2.0 * w_all * all_w[:, None] * da / r0
@@ -133,7 +133,7 @@ def _strand_energy(x, edges, r0, rep_pairs, rep_cut, w_rep, teth_idx, teth_rel, 
     return (E, np.append(G.ravel(), dlam)) if free_scale else (E, G.ravel())
 
 
-def _relax_junctions(P, edges, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w,
+def _relax_junctions(P, edges, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w,
                      lam=1.0, free_scale=False, rounds=8, maxiter=80, periodic=None, r0_strand=None):
     """L-BFGS on the junction positions (and the block scale when free_scale), in rounds so
     that the repulsion pair list follows the positions."""
@@ -146,7 +146,7 @@ def _relax_junctions(P, edges, r0, teth_idx, teth_rel, teth_mask, centre, rep_cu
         pairs = np.array([p for p in map(tuple, np.sort(pairs, axis=1)) if p not in bonded], dtype=np.int64).reshape(-1, 2)
         x0 = np.append(P.ravel(), lam) if free_scale else P.ravel()
         res = minimize(_strand_energy, x0, jac=True, method='L-BFGS-B',
-                       args=(edges, r0, pairs, rep_cut, w_rep, teth_idx, teth_rel, teth_mask, centre, w_teth, all_rel, w_all, all_w, free_scale, periodic, True, r0_strand),
+                       args=(edges, r0, pairs, rep_cut, w_rep, teth_idx, teth_rel, teth_mask, center, w_teth, all_rel, w_all, all_w, free_scale, periodic, True, r0_strand),
                        options={'maxiter': maxiter})
         Pn = (res.x[:-1] if free_scale else res.x).reshape(-1, 3)
         if free_scale:
@@ -170,7 +170,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     Defaults set on the 13 x 9 x 30 rot45 block (2026-10-25): w_all 0.1 with the lattice
     sites as anchors (reset_anchors False) gave the most isotropic interior (strands one
     strand length or more inside the faces: 4th-rank anisotropy, Q4 and the Born Zener
-    ratio all within 1.5 sd of random directions); re-anchoring to the randomised
+    ratio all within 1.5 sd of random directions); re-anchoring to the randomized
     positions (reset_anchors True) or a weaker w_all let a few-percent uniaxial texture
     along the long axis develop.  keep_size False (the block scale relaxed as well) is
     experimental: with only the junction repulsion to hold it the block shrinks to about
@@ -180,7 +180,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     directions, not only along the face normal: held along the normal alone they slid
     sideways and bunched, which left voids and loose loops on the block surface.
     anchor_jitter (in r0) displaces every tether anchor (face and weak) by a fixed random
-    offset, so the lattice spacing of neighbouring junctions is not re-formed by the
+    offset, so the lattice spacing of neighboring junctions is not re-formed by the
     anneal while the density stays uniform; 0 anchors on the lattice sites.  Default
     0.25 r0 = 0.6 sigma.  w_teth 4 (was 1): the face junctions that the switching
     connects to partners deep inside were pulled up to 3 sigma into the block, the dents
@@ -188,7 +188,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     a 4 x 4 sigma face patch sits 0.25 sigma inside the face on average (1.3 before,
     0.05 for the lattice) and the interior isotropy is unchanged (surface_recess reports it).
     forbid_lattice True: no switch may re-create a strand of the original lattice, and the
-    lattice strands that survive the randomising sweeps are switched away afterwards (a
+    lattice strands that survive the randomizing sweeps are switched away afterward (a
     purge pass).  Without it 7 % of the strands were still lattice pairs, concentrated at
     the tethered faces; the big x-faces hold strands with no x component, which showed as
     a 2 % deficit of x-strands through the whole block (second-rank texture).
@@ -198,7 +198,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     rest_len (2026-11-03): the rest length of the strand energy and of the switch acceptance
     in units of r0.  At 1.0 (the default, every random file up to 2026-11-02) the relaxation
     pulled the junctions into clumps -- a random f = 4 network at the lattice's junction
-    density wants strands ~1.5 r0 long, and shortening them towards r0 means piling junctions
+    density wants strands ~1.5 r0 long, and shortening them toward r0 means piling junctions
     together -- which left 3-5 sigma voids inside the gel (nearest other junction 0.84 r0 on
     average, up to 11 within 0.9 r0; polymer density on 5 sigma voxels CoV 0.38 against 0.035
     for the lattice).  The random presets pass RANDOM_RELAX (rest_len 1.4, rep_cut 1.3, w_rep
@@ -214,7 +214,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     chord, counted on a voxel grid of edge ~u_voxel * r0 (whole voxels across every periodic
     axis and across the block along an open one), and
         E_u = sum_voxels (count - mean)^2 / mean        (the Fano factor times the voxel number)
-    so a switch that moves strand out of a crowded voxel into a sparse one is favoured:
+    so a switch that moves strand out of a crowded voxel into a sparse one is favored:
         dE = dE_strand + w_uniform * dE_u.
     The grid origin is re-drawn at random along the periodic axes at the start of every sweep
     (the junctions have moved in the relaxation anyway), so no fixed grid is imprinted on the
@@ -232,11 +232,11 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
         face_mask[(P[:, ax] - block_lo[ax] < face_tol * r0) | (block_hi[ax] - P[:, ax] < face_tol * r0), ax] = 1.0
     teth_idx = np.flatnonzero(face_mask.any(axis=1))
     teth_mask = face_mask[teth_idx]
-    centre = 0.5 * (np.asarray(block_lo) + np.asarray(block_hi))
+    center = 0.5 * (np.asarray(block_lo) + np.asarray(block_hi))
     jit = anchor_jitter * r0 * rng.normal(size=P0.shape) if anchor_jitter > 0 else np.zeros_like(P0)
     jit[teth_idx] *= (1.0 - face_mask[teth_idx])          # never jitter a face junction off its face plane
-    all_rel = P0 + jit - centre               # weak tether of every junction to its (jittered) lattice site (w_all)
-    teth_rel = all_rel[teth_idx]              # tether target = centre + lam * teth_rel
+    all_rel = P0 + jit - center               # weak tether of every junction to its (jittered) lattice site (w_all)
+    teth_rel = all_rel[teth_idx]              # tether target = center + lam * teth_rel
     if face_full:
         teth_mask = np.ones_like(teth_mask)   # face junctions held in all three directions
     all_w = np.ones(n)                        # per-junction weight on that tether (released for stuck strands)
@@ -354,7 +354,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
         acc = sweep(T, m)
         accepted += acc
         E = edge_array()
-        P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
+        P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
         L = slen(E) / r0
         log(f"    sweep {k + 1:2d}  T {T:.3f}  accepted {acc:6d} (total {accepted:7d})  E/strand {Ef / m:.4f}  "
             f"strand length / r0: mean {L.mean():.3f}  max {L.max():.3f}  block scale {lam:.3f}"
@@ -362,15 +362,15 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
         if reset_anchors and k + 1 == n_random:
             # The lattice sites must not survive as tether targets: from here on the weak
             # tether of every junction, and the in-face part of the face tether, anchor to
-            # the randomised positions (the face-normal targets keep the block faces).
-            all_rel = (P - centre) / lam
-            teth_rel = np.where(teth_mask > 0, teth_rel, (P[teth_idx] - centre) / lam)
-            log("    tether anchors reset to the randomised positions (lattice sites forgotten)")
+            # the randomized positions (the face-normal targets keep the block faces).
+            all_rel = (P - center) / lam
+            teth_rel = np.where(teth_mask > 0, teth_rel, (P[teth_idx] - center) / lam)
+            log("    tether anchors reset to the randomized positions (lattice sites forgotten)")
     # top up at the final temperature if the target has not been reached
     extra = 0
     while accepted < target and extra < 10:
         acc = sweep(T_lo, m); accepted += acc; extra += 1
-        E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
+        E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
         log(f"    top-up {extra}  accepted {acc} (total {accepted})")
     # clean-up: every strand longer than max_len * r0 is attacked directly.  To remove a
     # strand A-C the pivot is another strand A-B of A (or C-B of C): A-C and B-D go, A-D
@@ -452,7 +452,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
             if not left:
                 break
             nf = shorten(max_len, targets=left)
-            E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
+            E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
             log(f"    lattice purge {k + 1}: {len(left)} lattice strands left, {nf} switched away")
     for k in range(30):
         E = edge_array()
@@ -466,7 +466,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
                 log(f"      stuck strand {a}-{c}: {L[(E[:, 0] == a) & (E[:, 1] == c)][0]:.2f} r0, degrees {len(adj[a])}/{len(adj[c])}, "
                     f"on face {bool(face_mask[a].any())}/{bool(face_mask[c].any())}")
             break
-        E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
+        E = edge_array(); P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
         L = slen(E) / r0
         log(f"    clean-up {k + 1}: {nf} long strands re-wired, max strand {L.max():.3f} r0, mean {L.mean():.3f}, "
             f"{int((L > max_len).sum())} still over {max_len}")
@@ -484,7 +484,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
         for j in rel:
             if j in pos_in_teth:
                 teth_mask[pos_in_teth[j]] = 0.0     # a freed face junction may dent the face
-        P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, centre, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
+        P, Ef, lam = _relax_junctions(P, E, r0, teth_idx, teth_rel, teth_mask, center, rep_cut, w_rep, w_teth, all_rel, w_all, all_w, lam, free_scale, periodic=periodic, r0_strand=r0s)
         L = slen(E) / r0
         log(f"    release {k + 1}: {len(rel)} junctions freed from their tethers, max strand {L.max():.3f} r0, {int((L > max_len).sum())} still over {max_len}")
     E = edge_array()
@@ -503,7 +503,7 @@ def www_bond_switch(P0, edges0, r0, block_lo, block_hi, switches_per_strand=3.0,
     kept = sum(1 for e in map(tuple, E) if e in lattice_edges)
     report = dict(accepted=accepted, per_strand=accepted / m, max_len=float(L.max()), mean_len=float(L.mean()),
                   std_len=float(L.std()), lattice_strands_left=kept / m, unreached_junctions=n_comp_rest,
-                  face_shift=float(np.abs((P[teth_idx] - centre - lam * teth_rel) * teth_mask).max()) if len(teth_idx) else 0.0, block_scale=lam)
+                  face_shift=float(np.abs((P[teth_idx] - center - lam * teth_rel) * teth_mask).max()) if len(teth_idx) else 0.0, block_scale=lam)
     log(f"  bond switching done: {accepted} switches ({accepted / m:.2f} per strand), strands {L.mean():.3f} +/- {L.std():.3f} r0 "
         f"(max {L.max():.3f}), {100 * kept / m:.1f} % lattice strands left, {n_comp_rest} junctions unreached, "
         f"largest face-junction shift off its tether {report['face_shift']:.2f} sigma, block scale {lam:.3f}")
@@ -729,12 +729,12 @@ def bridge_dangling(P, neighbors_pairs, r0, max_f=2, max_len=1.9, rest=1.43, log
 
     Cutting the network at the block faces leaves junctions with fewer than four strands: with one strand the
     strand is a dangling end, with two the junction is only a link in a longer loop.  Both carry no stress
-    and swell outwards, which is the diffuse surface fringe of the random gels (13-16 sigma on the 10-bead
+    and swell outward, which is the diffuse surface fringe of the random gels (13-16 sigma on the 10-bead
     ones).  This adds at most ONE strand to every junction whose functionality is <= max_f, to the partner with
     a free site (functionality < 4, not already bonded to it) whose distance is closest to the typical strand
     length rest * r0 and no longer than max_len * r0.  Pairs are taken closest-to-rest first and every junction
     takes part in at most one new strand, so f = 1 -> 2, f = 2 -> 3 and a partner gains one.  It is deliberately
-    partial: every bridged junction is a face junction that fluctuates less afterwards, so bridging more trades
+    partial: every bridged junction is a face junction that fluctuates less afterward, so bridging more trades
     the fringe against crosslinker mobility at the surface (max_f = 1: dangling ends only; 3: every free site
     that finds a partner).
 
@@ -821,7 +821,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
     - rot45_y: True (2026-10-25) builds the SAME diamond network rotated 45 degrees about y, so
                the cube axes of the lattice point along the box diagonals of the xz plane
                (box x = crystal [101], box z = crystal [-101], y = [010]).  The rotated lattice
-               is periodic in the box frame with the body-centred-tetragonal cell
+               is periodic in the box frame with the body-centered-tetragonal cell
                a/sqrt(2) x a x a/sqrt(2): units_x and units_z then count THOSE cells
                (3.73 sigma at a = 5.28), units_y still counts cubic cells (a).  Four crosslinks
                per BCT cell (eight per cubic cell), so 13 x 9 x 30 rotated cells hold about as
@@ -829,7 +829,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
                of the box is a cube-face shear (C44) of the aligned gel and a cube-diagonal
                shear ((C11 - C12)/2, the compression family's G) of the rotated one.  The
                default (False) path is unchanged, IDs byte-identical to before.
-    - bond_switch: > 0 (2026-10-25) randomises the network by Wooten-Winer-Weaire bond switching
+    - bond_switch: > 0 (2026-10-25) randomizes the network by Wooten-Winer-Weaire bond switching
                after the lattice strands are found: that many ACCEPTED switches per strand (3 is
                plenty; the anneal usually accepts more).  Functionality, strand count, strand
                length and the block faces are kept; the junctions are relaxed between sweeps so
@@ -859,7 +859,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
 
     # Diamond lattice: use chain_length as the FCC lattice constant
     # pre_swell (<1) starts the network pre-deswollen near its equilibrium size,
-    # shrinking the slow collective-contraction distance. 1.0 = original behaviour.
+    # shrinking the slow collective-contraction distance. 1.0 = original behavior.
     a = chain_length * pre_swell  # FCC lattice constant
 
     # Gel dimensions (rot45_y: BCT cell a/sqrt(2) along x and z, see the docstring)
@@ -973,7 +973,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
     # Nearest-neighbor crosslinks sit at distance a*sqrt(3)/4. Instead of the old
     # O(N^2) double loop (~1e8 distance checks for a 9x9x21 slab -> minutes of
     # silent runtime), bin crosslinks into a spatial grid (cell list) and only
-    # test the 27 neighbouring cells. Pairs are emitted in the same ascending-id
+    # test the 27 neighboring cells. Pairs are emitted in the same ascending-id
     # order as the original loop, so atom/bond/molecule IDs are byte-identical.
     from collections import defaultdict
 
@@ -1015,7 +1015,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
     if bond_switch > 0:
         # Random f = 4 network (2026-10-25): re-wire the lattice strands by bond switching
         # (functionality and strand count kept), relax the junctions, write the moved
-        # junction positions back and rebuild the neighbour lists in the same ascending-id
+        # junction positions back and rebuild the neighbor lists in the same ascending-id
         # form the chain builder reads.
         id_to_idx = {cid: k for k, cid in enumerate(cl_ids)}
         edges0 = np.array([(id_to_idx[a], id_to_idx[b]) for a in neighbors for b in neighbors[a]], dtype=np.int64)
@@ -1095,7 +1095,7 @@ def generate_gel_slab(beads_per_chain=5, units_x=8, units_y=8, units_z=4,
             molecule_id += 1
 
     # Drop crosslink sites no chain reaches (2026-09-29).  The cube keeps every lattice
-    # site with 0 <= r <= L, including corner sites whose four neighbours all lie outside
+    # site with 0 <= r <= L, including corner sites whose four neighbors all lie outside
     # it: those beads carry no bond, so they are free monomers that wander through the
     # bath.  They are polymer by TYPE, so every bounding-box measure of the gel (the
     # gel_dimensions output of slab_with_support.lmp, the plate seating of
@@ -1296,7 +1296,7 @@ NETWORKS = {
     'tetrahedral': dict(rot45_y=False, bond_switch=0.0),
     # rotated 45 deg about y: units_x / units_z count BCT cells of a / sqrt2 (3.73 sigma at a = 5.28)
     'rot45':       dict(rot45_y=True, bond_switch=0.0),
-    # the rot45 block randomised by bond switching (3 accepted switches per strand, seed 7)
+    # the rot45 block randomized by bond switching (3 accepted switches per strand, seed 7)
     'random':      dict(rot45_y=True, bond_switch=3.0, bond_switch_seed=7, switch_options=RANDOM_RELAX),
 }
 

@@ -33,12 +33,12 @@
 #   relax; z compression is applied solely by the two plates -- piston driven DOWN
 #   and support driven UP, half the closure each (NO box barostat in z).
 #   Single support + single piston sheet → c_piston_fz/(lx*ly) is the true
-#   piston stress (no multi-period normalisation needed).
+#   piston stress (no multi-period normalization needed).
 #
 # Reduced LJ units: tau = sigma*sqrt(m/epsilon)
 # dt = 0.005 → 1e6 steps ≈ 4.1e3 tau
 #
-# Behaviour:
+# Behavior:
 #   - Piston-solvent WCA is OFF throughout; the piston passes through the
 #     solvent freely and loads the gel network directly.
 #   - Phase 0:   NPT equilibration (Langevin + ANISO NPH at P_target), 2M steps.
@@ -49,7 +49,7 @@
 #                (tau_1 ~ 2M steps).  Tracked from step 0 by the trk_* loggers and
 #                10k-step thermo; check the convergence figure before trusting a
 #                run.  Rigid bodies temporarily on nve+setforce so they scale
-#                with the box; the box is frozen for every phase afterwards.
+#                with the box; the box is frozen for every phase afterward.
 #   - Phase 1.25: bring the piston down (velocity) to first gel contact and
 #                record L0 = gel_lz_rg (equilibrium-swollen Rg reference
 #                thickness).  No body-force seating — the piston pressure seats
@@ -68,7 +68,7 @@
 #                Before 2026-09-18 the whole closure came from the piston alone,
 #                which loaded the top face first and left the hold-onset state --
 #                and the odd-mode D_c consolidation fit -- asymmetric about the gel
-#                centre.  -var drive_split 1.0 restores the top-only protocol.
+#                center.  -var drive_split 1.0 restores the top-only protocol.
 #
 # Recorded observables (z-profiles, z-normal binning; see ANALYSIS sections):
 #   1) partial stresses of polymer and solvent (group-based stress/atom).  NOTE:
@@ -190,7 +190,7 @@ variable hold_min    equal 500000    # floor on any auto-sized hold (safety)
 variable hold_round  equal 100000    # holds are rounded UP to a multiple of this, so the file-name
                                      # tag reads 9200000 rather than a timestamp-like 9113216
 variable pi_sq       equal 9.86960440108936   # pi^2 (LAMMPS-version-proof; no PI constant needed)
-# hold_auto: 1 = size every level from tau_1 (default).  0 = old behaviour, a flat
+# hold_auto: 1 = size every level from tau_1 (default).  0 = old behavior, a flat
 # ${nsteps} hold at every level.  Override on the command line with -var hold_auto 0.
 # NOTE on ${nsteps}: it is the flat-hold fallback and the tag of the SETUP-phase files
 # (gel_setup traj, Phase-0.5 box/gel trackers) only.  Every reference and production
@@ -469,7 +469,7 @@ thermo ${thermo_freq}
 #   The piston-force fix print is only defined inside the sweep loop.
 compute piston_fz      piston reduce sum fz
 variable piston_area      equal lx*ly          # cross-sectional area of simulation box
-variable piston_pressure_z equal c_piston_fz/v_piston_area  # force normalised by area
+variable piston_pressure_z equal c_piston_fz/v_piston_area  # force normalized by area
 
 # ----- Block-averaged piston force (noise reduction for P(t) and M_piston) -----
 # c_piston_fz is the INSTANTANEOUS pairwise contact force on the piston -> it
@@ -490,7 +490,7 @@ variable pf_nfreq   equal v_pf_nevery*v_pf_nrepeat   # = volume_freq (exact mult
 #              PHASE 0: NVT EQUILIBRATION (BOTH MODES)
 # ==========================================================================
 # Equilibrate at the current box volume.  No pressure adjustment here —
-# Phase 0.5 (z-only NPH) re-pressurises the box to P_target, then Phase 2
+# Phase 0.5 (z-only NPH) re-pressurizes the box to P_target, then Phase 2
 # applies the piston.  Box dimensions stay fixed throughout Phase 0.
 
 print "========================================"
@@ -717,7 +717,7 @@ variable gel_top_rg equal c_polymer_com[3]+0.5*v_gel_lz_rg
 compute piston_com piston com          # PBC-aware COM; use [3] for z
 compute piston_vz piston reduce ave vz  # velocities do not wrap
 
-# Support COM (z) — used to centre the fine-resolution z-binning window on the
+# Support COM (z) — used to center the fine-resolution z-binning window on the
 # support so the high-resolution profile follows the support if it ever moves.
 compute support_com support com         # PBC-aware COM; use [3] for z
 
@@ -975,7 +975,7 @@ compute press_z_support support reduce/chunk chunk_z_support sum v_press_support
 #
 # HOW TO GET p_pore -- and how NOT to.  p_pore is NOT σ_s_zz/φ_s.  That ratio is
 # off by 12% between gel and reservoir even at ZERO strain (so it is a
-# normalisation artefact, not consolidation physics), for two reasons: σ_s_zz
+# normalization artifact, not consolidation physics), for two reasons: σ_s_zz
 # contains (1/2)*W_sp, which is momentum handed to the NETWORK, not fluid
 # pressure; and even the clean ss part gives W_ss/V_solv = 0.58 (mass-fraction φ)
 # or 0.74 (Voronoi) in-gel against 1.014 in the reservoir, because the polymer
@@ -1199,7 +1199,7 @@ if "${cont} == 1" then "jump SELF label_after_ref_rec"
 #
 # v = d/t with a COMMON time t (t_seat): the piston and support travel DIFFERENT
 # distances (d_piston, d_support) but arrive TOGETHER, so neither plate reaches
-# the gel early and shoves it off-centre.  Both plates are rigid with all forces
+# the gel early and shoves it off-center.  Both plates are rigid with all forces
 # off, so they translate ballistically at the set velocity (ignoring the gel
 # during the approach); we stop them at t_seat by zeroing their velocities.
 #

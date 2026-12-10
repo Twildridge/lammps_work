@@ -196,7 +196,7 @@ def make_plate(box, x_plane, spacing, mol_id, axis='x'):
     n1 = int(np.floor(l1 / spacing))
     n2 = int(np.floor(l2 / spacing))
 
-    # Slight inset from edges so atoms sit on a regular grid centred in box
+    # Slight inset from edges so atoms sit on a regular grid centered in box
     d1 = l1 / n1
     d2 = l2 / n2
     c1_0 = box[f'{a1}lo'] + d1 / 2.0
@@ -352,7 +352,7 @@ def add_plates(input_file, output_file,
     # fixed periodic box the gel cannot drain from, the volume the plate atoms
     # exclude compresses the fluid (+0.03 in the bulk gel pressure on the
     # 14000002 slab with nothing deleted).  Removing the solvent beads whose
-    # centres lie within `solvent_delete` of a plate atom (periodic images in the
+    # centers lie within `solvent_delete` of a plate atom (periodic images in the
     # in-plane directions included) gives that volume back; the radius is
     # calibrated by the bulk pressure in the shear hold (see slab_shear_plates_periodic.py).
     n_del = 0

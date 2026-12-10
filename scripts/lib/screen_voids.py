@@ -10,7 +10,7 @@ Void persistence
 For the last N frames of a trajectory (polymer beads = types 1, 2; type 1 = crosslinker):
 
 1. Drift.  x, y: every frame is put in fractional coordinates of ITS OWN box; the polymer
-   centre-of-mass shift between consecutive frames is the mean minimum-image fractional
+   center-of-mass shift between consecutive frames is the mean minimum-image fractional
    displacement of the beads (matched by id), accumulated and subtracted.  z: the gel does not
    span z, so the polymer COM z of each frame is the origin (the gel is first un-wrapped across
    the z boundary if it straddles it).
@@ -19,14 +19,14 @@ For the last N frames of a trajectory (polymer beads = types 1, 2; type 1 = cros
    spacing h = 0.5 sigma: the SAME number of points in every frame, at fixed fractional x, y
    (so the grid deforms affinely with the box under the barostat) and, in z, at fixed offsets
    from the COM scaled by Rg_z(frame) / <Rg_z> (affine in z as well; identity at fixed box).
-3. A grid point is empty in a frame if no bead centre lies within the probe radius r_p
+3. A grid point is empty in a frame if no bead center lies within the probe radius r_p
    (nearest-bead distance > r_p; cKDTree with explicit periodic images in x, y).
 4. emp[frame, point] boolean, p = emp.mean(), pe = emp.mean(axis=0), nt frames:
        Phi = (pe.var() / (p (1 - p)) - 1 / nt) / (1 - 1 / nt)
    0 = every point empty equally often, 1 = frozen pores.  Skipped (nan) when p < 0.005 or
    p > 0.995.  Phi is given for the whole window and for the last w frames (w = 5, 10, ...), and
    the two-time overlap C(lag) = (<emp(t) emp(t+lag)> - p^2) / (p (1 - p)) for a set of lags:
-   both decay towards the frozen fraction, a plateau is the frozen part.
+   both decay toward the frozen fraction, a plateau is the frozen part.
 
 Network statics (--data)
 ------------------------

@@ -10,7 +10,7 @@
 #SBATCH --output=/home/dpollard/Documents/lammps_runs/chain_length_testing/r10_measurements_20261114/%x.o%j
 # r10_measure_bridge.batch (2026-11-14) -- phases 6-7 for the random 10-bead periodic slab:
 # convert ONE equilibration snapshot to the two-piston geometry and submit the measurements on it.
-# Modelled on uniaxial_compression/chain_random_periodic.batch, which always takes the
+# Modeled on uniaxial_compression/chain_random_periodic.batch, which always takes the
 # run's last configuration; this one takes a named snapshot instead.
 #   SNAP     snapshot number of the 24 M-step equilibration (default 12, step 18.01 M: its box,
 #            47.261 x 47.494, is the one closest to the 16-24 M mean 47.210 x 47.567; the last
@@ -22,7 +22,7 @@
 #            permeation_fref  uniaxial_permeation_single.batch with FROZEN_AT=ref:
 #                             Darcy kappa of the undeformed network, needs neither M nor D_c
 #            permeation       the live drive; its batch takes dP and the lengths from the compression
-#                             record (analyse the compression run and lsync first)
+#                             record (analyze the compression run and lsync first)
 # Files: input_data/final_config_<slab>_1.0_1.0_24000000_snap<SNAP>.data (copy of the snapshot)
 #        input_data/..._snap<SNAP>_two_pist_pm40.data (converter, --margin-perm 40 --margin-feed 30,
 #        --no-log: slab_data_file_info.md is NOT touched; the entry is in this job's output)

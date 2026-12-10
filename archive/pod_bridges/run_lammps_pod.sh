@@ -117,7 +117,7 @@ echo "SLURM_GPUS_ON_NODE: $SLURM_GPUS_ON_NODE"
 echo "GPUs allocated: $SLURM_GPUS"
 
 # ── Pull latest scripts from GitHub before running ────────────────────────────
-# Serialised, fast-forward-only, best-effort. See scripts/node_git_sync.sh.
+# Serialized, fast-forward-only, best-effort. See scripts/node_git_sync.sh.
 source "$SCRIPT_DIR/node_git_sync.sh"
 echo ">>> Syncing lammps_work from GitHub..."
 sync_lammps_work || true

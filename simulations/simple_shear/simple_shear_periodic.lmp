@@ -22,7 +22,7 @@
 # in the HOLD the layers stay put IN x and y -- the frozen plates of simple_shear_plates.lmp
 # -- while the interior relaxes and the stress is measured.  z is integrated by a
 # plain fix nve (no thermostat on the layers: a thermostat would rescale the
-# prescribed x-velocity), so the layers are thermalised in z through the network.
+# prescribed x-velocity), so the layers are thermalized in z through the network.
 # (2026-10-05: replaces the COM-tethered uniform force of the first version, whose
 # layer beads kept their full thermal motion in x and swamped the D_c displacement
 # profiles.)  The x-force the gel exerts on a layer -- the force fix setforce
@@ -67,7 +67,7 @@
 #   layers are EXCLUDED from every stress measurement (bulk region).  The production
 #   thermostat (fix nvt) and the x/y momentum zeroing act on poly_free = mobile minus
 #   the two layers; c_mobile_temp in the thermo output still counts the layers' frozen
-#   x/y degrees of freedom and reads a little low from the characterisation on.
+#   x/y degrees of freedom and reads a little low from the characterization on.
 #
 # STRAIN DEFINITIONS (both: relative x-displacement of two material planes over the
 #   FULL distance between them = each plane's displacement over the half-distance):
@@ -86,7 +86,7 @@
 #               stress_series column 12).  With the inner-edge H_drv it equals gamma for
 #               a uniform strain; a difference is non-uniform strain next to the layers.
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:   read + brief minimize + short Langevin NVT, all pistons frozen.
 #   - Phase 1:   NPT-PISTON SETTLE of both wet pistons at P_target (the compression
 #                deck's Phase 1, verbatim).  The wet pistons stay live to the end.
@@ -357,7 +357,7 @@ variable P_perm_meas equal -c_fp_perm[3]/v_area
 # the shear traction the sheets take up -- expected ~0 (smooth sheets).
 variable T_sup  equal c_fp_sup[1]/v_area
 variable T_load equal c_fp_load[1]/v_area
-# layer shear stress: 0 until the driven layers exist (redefined in the characterisation)
+# layer shear stress: 0 until the driven layers exist (redefined in the characterization)
 variable S_top equal 0.0
 variable S_bot equal 0.0
 
@@ -409,7 +409,7 @@ fix trk_box_bounds all print ${stress_freq} "$(step) $(xlo) $(xhi) $(ylo) $(yhi)
 fix trk_dims_rg all print ${stress_freq} "$(step) $(v_gel_lx_rg) $(v_gel_ly_rg) $(v_gel_lz_rg)" &
     file output_files/volume_data/gel_dimensions_rg_${dataname}_${interaction}_${nsteps}.dat screen no
 # gyration-tensor components for the Rg-based shear strain (2026-10-03): a simple shear x -> x + gamma*z changes
-# Rg_xz by gamma*Rg_zz^2, so gamma_rg = (Rg_xz - <Rg_xz>_ref)/Rg_zz^2 -- the shear analogue of the compression
+# Rg_xz by gamma*Rg_zz^2, so gamma_rg = (Rg_xz - <Rg_xz>_ref)/Rg_zz^2 -- the shear analog of the compression
 # decks' Rg strain; the notebooks form it (G_STRAIN fallback after the displacement-profile slope).
 fix trk_rg all print ${stress_freq} "$(step) $(c_rg_tensor[3]) $(c_rg_tensor[5])" &
     title "# step Rg_zz^2 Rg_xz   (polymer gyration tensor, unwrapped coordinates)" &
@@ -519,7 +519,7 @@ print ">>> settle end (step $(step)): z_feed=$(v_z_feed:%.3f) z_perm=$(v_z_perm:
 print ">>>   P_feed_meas=$(v_P_feed_meas:%.4f) P_perm_meas=$(v_P_perm_meas:%.4f) (applied ${P_target})  T=$(c_mobile_temp:%.4f)"
 
 # ----- end of the Langevin stages.  The production integrators are created in the
-# characterisation below, once the driven layers exist (they are integrated apart
+# characterization below, once the driven layers exist (they are integrated apart
 # from the thermostatted atoms).  No steps run in between.
 unfix lang_settle
 unfix nve_mob
@@ -532,7 +532,7 @@ run 0
 
 
 # ==========================================================================
-#        GEL CHARACTERISATION: faces, driven layers, tracking slabs   [ONCE]
+#        GEL CHARACTERIZATION: faces, driven layers, tracking slabs   [ONCE]
 # ==========================================================================
 # Everything here is frozen to numbers from the settled configuration ($(...)).
 variable z_face_t       equal $(v_gel_top_rg)
@@ -574,7 +574,7 @@ group poly_free subtract mobile poly_top poly_bot     # everything the thermosta
 # rigid layers pin the gel in x anyway).  z is left alone (the wet pistons exchange it).
 # poly_drv: plain nve -- x and y are PRESCRIBED below (setforce 0 0 NULL + velocity set),
 # only z is a free degree of freedom; a thermostat on these beads would rescale the
-# prescribed x-velocity, so none is applied (they are thermalised in z by the network).
+# prescribed x-velocity, so none is applied (they are thermalized in z by the network).
 fix nvt_prod poly_free nvt temp ${temp_target} ${temp_target} 1.0
 fix mom_prod poly_free momentum 100 linear 1 1 0
 fix nve_drv  poly_drv  nve

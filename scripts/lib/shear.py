@@ -19,7 +19,7 @@ G is estimated the way the compression notebooks estimate M and G:
     last plateau_frac of the hold, mean over the wall-trimmed interior bins,
     CI = t-interval over the bins (+) the reference's own interval in quadrature;
   * M_piston  <-> G_series:   the fine block-averaged bulk sigma^t_xz(t) series
-    (stress_series_*, the analogue of piston_force_avg) read over the longest
+    (stress_series_*, the analog of piston_force_avg) read over the longest
     drift-free trailing window with the same circular block bootstrap;
   * sign convention = the uniaxial decks': normal components compression-
     POSITIVE (-stress/atom), shear components in the mechanical sign
@@ -250,7 +250,7 @@ class Config:
                   + '\n           -- DATANAME/INTERACTION must equal the batch file\'s; move or delete the stray files '
                     'and delete .sync_absent.json before re-syncing')
         if self.iso:
-            print("  ISOLATED-GEL deck: axes relabelled at read time -- every 'z' / 'u_x' / 'xx' below is the deck's "
+            print("  ISOLATED-GEL deck: axes relabeled at read time -- every 'z' / 'u_x' / 'xx' below is the deck's "
                   "x (gap) / u_z / zz, and the deck's z (shear direction) appears as 'x' / 'zz'; sigma_xz is itself.")
 
     # ---- <steps> tag: one tag for every file of a shear run --------------
@@ -298,13 +298,13 @@ class Config:
 
 
 _DECKS = ('simple_shear_plates', 'simple_shear', 'simple_shear_iso')
-_AXIS_SWAP = False          # set by Config.__post_init__ (True for the isolated-gel deck): x <-> z relabelling
+_AXIS_SWAP = False          # set by Config.__post_init__ (True for the isolated-gel deck): x <-> z relabeling
 _SWAP6 = (2, 1, 0, 5, 4, 3)  # (xx yy zz xy xz yz) -> (zz yy xx yz xz xy): the tensor with x and z renamed
 
 
 def _relabel6(a6):
     """Rename the axes x <-> z of a (..., 6)-component stress array when the isolated-gel
-    deck is read (its gap axis is x, its shear direction z): afterwards 'zz' is the normal
+    deck is read (its gap axis is x, its shear direction z): afterward 'zz' is the normal
     stress along the gap, 'xx' along the shear direction, exactly as for the other decks."""
     a = np.array(a6, float)
     return a[..., list(_SWAP6)] if _AXIS_SWAP else a
@@ -415,7 +415,7 @@ def _geometry(cfg, R, lvl_for_fallback=None):
         R['z_top_abs'] = R['z_bot_abs'] = np.nan
     elif cfg.iso:
         # isolated-gel deck: x_face_* are live from step 0 and the seating (Phase 1.25) carries the plates
-        # ~5 sigma inward from the PARKED row-0 positions; the grips never move in x afterwards, so the
+        # ~5 sigma inward from the PARKED row-0 positions; the grips never move in x afterward, so the
         # last row is the seated plane.  (Until 2026-10-31 row 0 was used: the 'grip' lines sat outside
         # the grip layers and the low-stress grip bins leaked into the interior mask.)
         R['z_top_abs'], R['z_bot_abs'] = float(PP[-1, 1]), float(PP[-1, 2])
@@ -458,7 +458,7 @@ def _film_mask(cfg, R, sp=None):
     """Solvent-only bins BEHIND the plates: solvent populated (first reference
     snapshot), at most film_poly_max polymer atoms in any reference snapshot and
     >= film_margin sigma from the nearest plate plane (periodic in z) -- the shear
-    analogue of the uniaxial reservoir baseline window."""
+    analog of the uniaxial reservoir baseline window."""
     zf, Np = R['zf'], R['N_ref']
     free = Np.max(axis=0) <= cfg.film_poly_max
     if sp is not None:
@@ -475,7 +475,7 @@ def _film_mask(cfg, R, sp=None):
 
 
 def _outside_mask(R):
-    """Bins whose centre lies beyond the plate planes (film side)."""
+    """Bins whose center lies beyond the plate planes (film side)."""
     zf = R['zf']
     if not (np.isfinite(R.get('zf_bot', np.nan)) and np.isfinite(R.get('zf_top', np.nan))):
         return np.zeros(len(zf), bool)
@@ -636,7 +636,7 @@ def load_reference(cfg, verbose=True):
     Rf['Pth'] = mean_ci((T[:, CI['xx']] + T[:, CI['yy']] + T[:, CI['zz']]) / 3.0, cfg.ci_level)
     Rf['N1_p'] = mean_ci(tp[:, CI['xx']] - tp[:, CI['yy']], cfg.ci_level)
     Rf['N2_p'] = mean_ci(tp[:, CI['yy']] - tp[:, CI['zz']], cfg.ci_level)
-    # fine series: block bootstrap of the bulk TOTAL sigma^t_xz (minus the xz baseline) -- the analogue of P_ref;
+    # fine series: block bootstrap of the bulk TOTAL sigma^t_xz (minus the xz baseline) -- the analog of P_ref;
     # the polymer partial series is kept for the check
     S = read_series(cfg.path('stress_series_ref'))
     Rf['series'] = S
@@ -702,7 +702,7 @@ def _plateau_mean(x):
 
 
 def _disp_bins(cfg, R, disp):
-    """Bin centres of a displacement file on the plate-to-plate gap (zhat = 0 and 1 at the held
+    """Bin centers of a displacement file on the plate-to-plate gap (zhat = 0 and 1 at the held
     planes) and the populated, trimmed bulk bins the fits use -> (zhat_all, idx), or None."""
     if disp is None or not np.isfinite(R['plate_sep']):
         return None
@@ -713,14 +713,14 @@ def _disp_bins(cfg, R, disp):
         return None
     i_lo, i_hi = idx[0], idx[-1]
     n_gel = i_hi - i_lo + 1
-    # bin centres mapped onto the plate-to-plate gap: the populated bins span
+    # bin centers mapped onto the plate-to-plate gap: the populated bins span
     # [plate_excl, L - plate_excl] in absolute distance from the bottom plate
     scale = (L - 2.0 * cfg.plate_excl) / (n_gel * cfg.binWidth)
     zhat_all = (cfg.plate_excl + (np.arange(len(ok)) - i_lo + 0.5) * cfg.binWidth * scale) / L
     if cfg.two_pist and R.get('planes_exact') and len(R['in_bulk']) == len(ok):
-        # the held boundaries are the driven-layer planes, L = H_drv apart and centred between the Rg faces
+        # the held boundaries are the driven-layer planes, L = H_drv apart and centered between the Rg faces
         # (H_drv = inner-edge gap from 2026-11-16, layer COM-to-COM in earlier runs);
-        # bin centres are exact (whole-box reduced z), and only the bulk bins (inside the layers) are fitted
+        # bin centers are exact (whole-box reduced z), and only the bulk bins (inside the layers) are fitted
         z_mid = 0.5 * (R['z_top_abs'] + R['z_bot_abs'])
         zhat_all = (disp['zf'] * R['LZ'] + R['zlo_abs'] - (z_mid - 0.5 * L)) / L
         idx = np.where(ok & R['in_bulk'])[0]
@@ -1126,7 +1126,7 @@ def load_level(cfg, R, lvl, verbose=True, phase='c'):
                 say(f"  profiled solvent behind the plates (film): {L['swap_plat']:.1%} (plateau)")
             say(f"  p_pore ({R['pore_mode']}, plateau): " + '  '.join(f"{c} {L['pore_plat'][c]:+.4f}" for c in COMP))
 
-    # ---- fine series + plateau window (the analogue of the piston force): TOTAL sigma^t_xz ----
+    # ---- fine series + plateau window (the analog of the piston force): TOTAL sigma^t_xz ----
     S = read_series(cfg.path('stress_series', lvl, phase=phase))
     L['series'] = S
     if S is not None:
@@ -1368,7 +1368,7 @@ def post_hold(cfg, ts, stack):
 
 
 def plot_evolution(ax, cfg, R, ts, stack, ylabel, title, ref=None, band=None, colorbar=True, legend=True):
-    """Time-coloured profiles (cividis), final curve bold black, bulk shaded, plate
+    """Time-colored profiles (cividis), final curve bold black, bulk shaded, plate
     planes dash-dot; ref=(mean, lo, hi) draws the gamma = 0 reference dashed."""
     ts = np.asarray(ts)
     stack = np.asarray(stack)
@@ -1513,7 +1513,7 @@ def _stress_evo_panels(cfg, R, L, kind, stem, suptitle):
 
 def fig_geometry(cfg, R, L=None, stem='geometry'):
     """Schematic of the ISOLATED-gel shear cell in the NOTEBOOK frame (the deck's x <-> z are
-    relabelled at read time): (a) the (gap, drive) plane -- seated grips, free faces in the
+    relabeled at read time): (a) the (gap, drive) plane -- seated grips, free faces in the
     bath, the measurement core; (b) the (gap, y) end view; (c) which total-stress component
     is which.  The grip-normal traction N (net x-force on a grip / face area, plate file cols
     N_r N_l) over the gamma = 0 reference window is the seated preload: the only reason the
@@ -1547,7 +1547,7 @@ def fig_geometry(cfg, R, L=None, stem='geometry'):
     Gn = (L or {}).get('G', {}).get('net', {}).get('G', np.nan)
 
     fig, (axA, axB, axC) = plt.subplots(1, 3, figsize=(26, 9.5), constrained_layout=True, gridspec_kw=dict(width_ratios=[1.0, 1.0, 1.45]))
-    fig.suptitle(f'Geometry of the isolated-gel shear cell in the NOTEBOOK frame (deck $x \\leftrightarrow z$ relabelled)  |  '
+    fig.suptitle(f'Geometry of the isolated-gel shear cell in the NOTEBOOK frame (deck $x \\leftrightarrow z$ relabeled)  |  '
                  f'$\\gamma = {sig(gam, 4)}$  |  {cfg.sim_name}', fontsize=13, fontweight='bold')
     bath = dict(facecolor=WONG['skyblue'], alpha=0.18, edgecolor='none')
     gel = dict(facecolor='0.78', edgecolor='0.3', lw=1.2)
@@ -1694,8 +1694,8 @@ def fig_partial_stress(cfg, R, L):
 def fig_network_stress(cfg, R, L):
     """Network stress sigma' = sigma^t - p_pore (Terzaghi, one scalar per component from
     the solvent-only region behind the plates or P_bath: cfg.P_PORE_MODE): the gamma = 0
-    REFERENCE (dashed, grey band) and the FINAL plateau-averaged state (solid, 95 % band)
-    -- the shear analogue of the compression notebooks' network-stress figure.
+    REFERENCE (dashed, gray band) and the FINAL plateau-averaged state (solid, 95 % band)
+    -- the shear analog of the compression notebooks' network-stress figure.
     sigma'_xz only: interior mean / gamma = G_network."""
     if L.get('prof_net') is None:
         print('network-stress figure skipped (no polymer + solvent profiles)')
@@ -1726,7 +1726,7 @@ def fig_network_stress(cfg, R, L):
 def fig_series(cfg, R, L):
     """Bulk TOTAL shear stress sigma^t_xz(t) from the fine block-averaged series (drive +
     hold; static bulk groups), with the polymer and solvent partials, linear and log
-    |sigma|, with the auto plateau window -- the analogue of the compression notebooks'
+    |sigma|, with the auto plateau window -- the analog of the compression notebooks'
     piston-pressure history.  G_series = (plateau - p_pore,xz - reference) / gamma."""
     S = L.get('series')
     if S is None:
@@ -1842,7 +1842,7 @@ def fig_normal(cfg, R, L):
 
 def fig_Dc_unload(cfg, R, L):
     """The level's unload relaxation (deck Phase 2c) and its D_c: (a) the lag of the cumulative displacement
-    to its late plateau, [u_late - u(zhat, t)]/L, blocks coloured by time, with the fitted sine modes;
+    to its late plateau, [u_late - u(zhat, t)]/L, blocks colored by time, with the fitted sine modes;
     (b) the first-mode amplitude projected out of every block against the diffusive and the one-time fits;
     (c) the numbers (D_c, tau_1, the one-time alternative and which the residuals prefer, kappa)."""
     F = L.get('Dc')
@@ -1902,7 +1902,7 @@ def fig_Dc_unload(cfg, R, L):
 
 def fig_Dc_fine(cfg, R, L):
     """Fine-cadence relaxation at the start of the hold (DISP_FINE_NFREQ runs): (a) the lag still to
-    relax, [u_late - u(zhat, t)]/L, hold snapshots (drive snapshots grey); (b) its sine-mode amplitudes
+    relax, [u_late - u(zhat, t)]/L, hold snapshots (drive snapshots gray); (b) its sine-mode amplitudes
     a_k(t) over the hold with the exponential fits; (c) |a_k - c_k| / |A_k| on a log axis (a straight
     line = one exponential; parallel lines = one time for every mode, slopes ~ k^2 = diffusive)."""
     F = L.get('Dc_fine')
@@ -1921,7 +1921,7 @@ def fig_Dc_fine(cfg, R, L):
     ax1._tri_has_colorbar = True
     ax1.axhline(0, color='0.5', lw=1, alpha=0.6)
     ax1.set(xlabel=r'$\hat z$', ylabel=r'$[u_{\rm late}-u_x(\hat z,t)]\,/\,L$', xlim=(0, 1))
-    ax1.set_title(f'(a) lag still to relax, hold snapshots every {F["dt_snap"]:.2f} $\\tau$ (grey: last drive snapshots)', fontsize=13)
+    ax1.set_title(f'(a) lag still to relax, hold snapshots every {F["dt_snap"]:.2f} $\\tau$ (gray: last drive snapshots)', fontsize=13)
     ax1.grid(alpha=0.3)
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm); sm.set_array([])
     fig.colorbar(sm, ax=ax1, fraction=0.04, pad=0.02).set_label(r'hold time  ($\tau$)')
@@ -1942,7 +1942,7 @@ def fig_Dc_fine(cfg, R, L):
     ax2.grid(alpha=0.3); smart_legend(ax2, fontsize=11)
     ax3.set_yscale('log'); ax3.set_ylim(1e-3, 2)
     ax3.set(xlabel=r'hold time  ($\tau$)', ylabel=r'$|a_k - c_k|\,/\,|A_k|$')
-    ax3.set_title(fr"(c) normalised decays:  joint one-$D_c$ fit {sig(F['Dc_joint'])}, joint one-$\tau$ fit {sig(F['tau_joint'])} $\tau$", fontsize=13)
+    ax3.set_title(fr"(c) normalized decays:  joint one-$D_c$ fit {sig(F['Dc_joint'])}, joint one-$\tau$ fit {sig(F['tau_joint'])} $\tau$", fontsize=13)
     ax3.grid(alpha=0.3, which='both'); smart_legend(ax3, fontsize=11)
     fig.suptitle(f"Transverse relaxation from the FINE displacement file, level {cfg.gsuf(L['lvl'])}  |  {cfg.sim_name}  |  "
                  f"$L={sig(F['L'])}\\,\\sigma$;  residual one-$\\tau$ / diffusive = {F['res_ratio']:.2f}: {F['pref']}", fontsize=12, fontweight='bold')
@@ -2032,7 +2032,7 @@ def fig_ref_normal_stress(cfg, R, stem='ref_normal_stress'):
     block-bootstrap CIs and the lateral pre-stress sigma^t_xx - sigma^t_zz, sigma^t_yy -
     sigma^t_zz; (b) their window-mean z-profiles (whole box).  In the solvent reservoirs /
     film the three MUST coincide at P_bath (a fluid is isotropic) -- a check of the
-    stress/atom normalisation; inside the gel a lateral component away from sigma^t_zz is
+    stress/atom normalization; inside the gel a lateral component away from sigma^t_zz is
     a pre-stress of the slab (periodic x,y, free z), which makes the network transversely
     isotropic and the compression (C33 - C13)/2 a different number from the shear C44.
     Pore pressure cancels in the differences, so this is the network's own anisotropy."""

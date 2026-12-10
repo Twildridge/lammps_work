@@ -14,16 +14,16 @@ distance to the nearest bead SURFACE
 
     d = r_nn - sigma_bead/2                       (cKDTree, boxsize = (Lx, Ly, 2 Lz))
 
-is the radius of the largest empty sphere CENTRED there.
+is the radius of the largest empty sphere CENTERED there.
 
 * geometric porosity per z-bin  eps_g(r_probe) = fraction of grid points with
   d >= r_probe (default r_probe = 0.5 = the solvent bead radius): the volume a
   solvent-sized probe can reach.  It is a geometric quantity, not the thermodynamic
   solvent fraction phi_s (which the lambda-calibrated Voronoi gives).
 * pore size per void point by the Gelb-Gubbins covering step: a point's pore
-  diameter is that of the LARGEST sphere that contains it (not the sphere centred on
+  diameter is that of the LARGEST sphere that contains it (not the sphere centered on
   it).  Implemented on the grid by descending radius levels r_k: the points within r_k
-  of any centre with d >= r_k are covered by a sphere of radius >= r_k (an exact
+  of any center with d >= r_k are covered by a sphere of radius >= r_k (an exact
   Euclidean distance transform per level, periodic in x, y), so D(p) = 2 max r_k.  The
   resolution in D is one histogram bin (2 dr).
 * per z-bin: mean and median pore diameter over the void points, and a histogram of
@@ -76,7 +76,7 @@ def distance_field(box, types, xyz, z_lo, z_hi, h=0.25, sigma_bead=1.0, polymer_
 
 def covering_radius(d, h, r_probe=0.5, dr=0.125, r_cap=None):
     """Gelb-Gubbins covering on the grid.  R[p] = radius of the largest sphere
-    (centred anywhere on the grid, radius d(c)) that contains p, for void points
+    (centered anywhere on the grid, radius d(c)) that contains p, for void points
     (d >= r_probe); NaN elsewhere.  Levels every `dr` from r_probe up to max d (or
     `r_cap`: spheres larger than that -- the reservoirs -- are counted at r_cap, which
     keeps the level count bounded); each level is one Euclidean distance transform
@@ -141,7 +141,7 @@ def psd_frame(box, types, xyz, z_lo, z_hi, bin_edges, h=0.25, r_probe=0.5, d_edg
 
 def region_density(hist, n_void, mask, d_edges):
     """Volume-weighted probability density of the pore diameter over the z-bins in
-    `mask` (counts summed, normalised to unit area) -> (D centres, density); NaN
+    `mask` (counts summed, normalized to unit area) -> (D centers, density); NaN
     density if the region holds no void point."""
     c = hist[mask].sum(axis=0)
     tot = c.sum()

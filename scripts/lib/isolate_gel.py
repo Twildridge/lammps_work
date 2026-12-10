@@ -178,7 +178,7 @@ def unwrap_atoms_via_bonds(atoms, bonds, box, periodic_dims=frozenset()):
             adj[a1].append(a2)
             adj[a2].append(a1)
 
-    # BFS: place each bonded neighbour in the same image as its parent
+    # BFS: place each bonded neighbor in the same image as its parent
     visited = set()
     seed    = next(iter(polymer_ids))
     queue   = deque([seed])

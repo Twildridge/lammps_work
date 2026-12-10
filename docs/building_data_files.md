@@ -2,7 +2,7 @@
 
 [← back to README](../README.md)
 
-A gel simulation starts from a `.data` file: a text file with every atom's position and type and the bond topology. The files are built on the Mac with the Jupyter notebooks in `scripts/` (a notebook is a Python document run one cell at a time; `jupyter lab` in a terminal opens them) or with the scripts in `scripts/lib/`. They are kept in `lammps_data_files_local/` next to the repo, catalogued in its `README.md`, and copied to `~/Documents/lammps_data/input_data/` on the cluster.
+A gel simulation starts from a `.data` file: a text file with every atom's position and type and the bond topology. The files are built on the Mac with the Jupyter notebooks in `scripts/` (a notebook is a Python document run one cell at a time; `jupyter lab` in a terminal opens them) or with the scripts in `scripts/lib/`. They are kept in `lammps_data_files_local/` next to the repo, cataloged in its `README.md`, and copied to `~/Documents/lammps_data/input_data/` on the cluster.
 
 ### Which notebook or script to use
 
@@ -23,7 +23,7 @@ The notebooks live in `scripts/`. The Python modules they import live in `script
 
 The notebook sets the knobs and calls `lib/data_file_generator.py`, which builds a finite gel block (diamond lattice) in a solvent bath, optionally with a frozen support sheet and a piston sheet.
 
-- `bridge_max_f = N` (2026-11-22, default 0 = off) adds one strand to every junction with N or fewer strands, to the nearest-to-typical-length neighbour that has a free site (`bridge_dangling`). The faces of an isolated block cut strands, which leaves dangling ends (one strand) and loop links (two strands) that swell outwards as the surface fringe. On the 10-cell random 10-bead cube `bridge_max_f = 2` adds about 257 strands (1.6 % of all): junctions with one strand go from 60 to 2, with two from 426 to 116. The interior isotropy is unchanged; the skin's fourth-rank anisotropy rises from about 0.07 to 0.08–0.09, because the new strands lie along the faces. Bridged junctions fluctuate less, so more bridging trades fringe against surface mobility.
+- `bridge_max_f = N` (2026-11-22, default 0 = off) adds one strand to every junction with N or fewer strands, to the nearest-to-typical-length neighbor that has a free site (`bridge_dangling`). The faces of an isolated block cut strands, which leaves dangling ends (one strand) and loop links (two strands) that swell outward as the surface fringe. On the 10-cell random 10-bead cube `bridge_max_f = 2` adds about 257 strands (1.6 % of all): junctions with one strand go from 60 to 2, with two from 426 to 116. The interior isotropy is unchanged; the skin's fourth-rank anisotropy rises from about 0.07 to 0.08–0.09, because the new strands lie along the faces. Bridged junctions fluctuate less, so more bridging trades fringe against surface mobility.
 - The solvent bath is placed with the same overlap test as before (against the last 100 particles) through a ring buffer, about 20 times faster with the same beads accepted.
 - `chain_placement='walk'` (2026-11-22, as the periodic generator) lays each strand as a random walk pinned to its two junctions. Use it for strands longer than 5 beads, whose beads would overlap on the straight line; `scripts/submit_cube_pipeline.sh` does so for its 10-bead cube.
 - `includeWalls = False` writes an isolated gel with no sheets. Five atom types are still declared. `pistonMargin` is ignored in this mode, because a margin without sheets only wrote a vacuum frame round the box (as in the `square_rho10_nowalls` cube).
@@ -39,7 +39,7 @@ The notebook sets the knobs and calls `lib/data_file_generator.py`, which builds
 
 **`rot45`** (`rot45_y = True` in the library) builds the same network with the diamond lattice turned 45° about y: box x = crystal [101], z = [−101], y = [010].
 
-- The rotated lattice is periodic in the box frame with the body-centred-tetragonal cell a/√2 × a × a/√2, so `units_x` and `units_z` count those cells (3.73 σ) and `units_y` counts cubic cells.
+- The rotated lattice is periodic in the box frame with the body-centered-tetragonal cell a/√2 × a × a/√2, so `units_x` and `units_z` count those cells (3.73 σ) and `units_y` counts cubic cells.
 - The preset builds `slab_support_5beads_tall_rho04_nowalls_rot45.data`: 13 × 9 × 30 cells = 48.5 × 47.5 × 112.0 σ (the aligned block is 47.5 × 47.5 × 110.9), 15257 crosslinks, 448 k atoms.
 - Purpose: in the isolated-gel shear deck (x gap, z shear) an xz shear of the aligned gel is a cube-face shear of the lattice, C44, and of the rotated gel a cube-diagonal shear, (C11 − C12)/2, the constant every compression-side G measures. The two runs decide whether the shear G (0.15–0.18) and the compression G (0.04–0.06) differ by lattice anisotropy.
 - A front view of the rotated gel shows an axis-aligned square mesh (strands projected along x and z). The aligned gel shows a ±45° mesh, because its strands are the cube's body diagonals.
@@ -84,8 +84,8 @@ The junctions are relaxed between switch sweeps:
 - Harmonic strand energy about the rest length, and a soft repulsion between non-bonded junctions.
 - A weak tether of every junction to its lattice site, which spreads the stretch.
 - Face junctions held in all three directions on anchors jittered by 0.25 r₀, so the lattice spacing is not re-formed. Held along the face normal only, at a quarter of the stiffness, junctions bonded to partners deep inside were pulled up to 3 σ into the block and slid sideways, leaving dents and loose loops on the surface (mean recess 1.3 σ, 17 % of 4 × 4 σ patches recessed by more than 2 σ).
-- Metropolis acceptance annealed from T = 4 to 0.01 in units of the strand energy, after six randomising sweeps.
-- No switch may re-create a lattice pair, and lattice strands that survive the randomising sweeps are switched away.
+- Metropolis acceptance annealed from T = 4 to 0.01 in units of the strand energy, after six randomizing sweeps.
+- No switch may re-create a lattice pair, and lattice strands that survive the randomizing sweeps are switched away.
 - A final pass re-wires every strand longer than 1.9 r₀ and frees the tethers of junctions on any that resist. The hard ceiling is 2.45 r₀ = 5.6 σ end-to-end, which puts beads 1.4 σ apart against the FENE R₀ of 1.5, after the harmonic push-off.
 - `keep_size = False` (relaxing the block scale as well) is experimental and shrinks the block to half.
 
@@ -282,7 +282,7 @@ The notebook default is `final_config_slab_support_periodic_…_14000002.data`, 
 
 #### The standard gel: rot45 periodic slab
 
-The rot45 periodic slab is the standard example gel. The random networks were too heterogeneous to serve; the rotated lattice is the orientation on which the compression side measures (C11 − C12)/2, and longer strands on the same lattice are the route towards a less anisotropic lattice gel.
+The rot45 periodic slab is the standard example gel. The random networks were too heterogeneous to serve; the rotated lattice is the orientation on which the compression side measures (C11 − C12)/2, and longer strands on the same lattice are the route toward a less anisotropic lattice gel.
 
 `python scripts/lib/build_beads_sweep.py --network rot45 [--beads 5 15]` builds `slab_support_periodic_<N>beads_tall_rho04_rot45.data` with:
 
@@ -315,8 +315,8 @@ Pipeline:
 
 `chain_random_periodic.batch` does the copy, conversion and submission in one job (`running_simulations.md`).
 
-#### Catalogue
+#### Catalog
 
-Every generated file gets an entry in [`slab_data_file_info.md`](../slab_data_file_info.md). The folder is catalogued in `lammps_data_files_local/README.md`: one row per file with the measured solvent density, provenance, the batch that used it and its status. Active files stay at the top level; obsolete lineages are in `archive/<date>_<lineage>/`. The `rho` in a raw file's name is the generator's nominal density and was wrong for some files (`rho6` = 1.0; the cubes `new_02` = 0.6, `new_03` = 1.0). The two current ones were renamed to `rho10` (= 1.0) on 2026-10-11.
+Every generated file gets an entry in [`slab_data_file_info.md`](../slab_data_file_info.md). The folder is cataloged in `lammps_data_files_local/README.md`: one row per file with the measured solvent density, provenance, the batch that used it and its status. Active files stay at the top level; obsolete lineages are in `archive/<date>_<lineage>/`. The `rho` in a raw file's name is the generator's nominal density and was wrong for some files (`rho6` = 1.0; the cubes `new_02` = 0.6, `new_03` = 1.0). The two current ones were renamed to `rho10` (= 1.0) on 2026-10-11.
 
 ---

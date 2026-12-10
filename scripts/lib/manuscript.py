@@ -166,7 +166,7 @@ def _decimals(s):
 
 
 def _handles(ax, leg):
-    """Handles to rebuild a legend from: the plotted artists themselves when the legend lists the axes' labelled
+    """Handles to rebuild a legend from: the plotted artists themselves when the legend lists the axes' labeled
     artists in order (so an errorbar keeps its marker and bars), else the legend's own proxy handles (the
     attribute was renamed legendHandles -> legend_handles in matplotlib 3.7)."""
     hs, ls = ax.get_legend_handles_labels()
@@ -327,7 +327,7 @@ def finish(fig, name=None, text=None, size=None, fonts=None, limits=None, legend
 # ---------------------------------------------------------------------------------------------
 def _gel_cell_frame(ax, kind, pad=0.27):
     """Dress a displacement-against-zeta panel as the cell of the stress-profile figure: feed side on the left, the gel
-    band grey between zeta = 1 (feed face) and 0 (permeate face), a blue reservoir strip on either side, the regions and
+    band gray between zeta = 1 (feed face) and 0 (permeate face), a blue reservoir strip on either side, the regions and
     the two gel faces named, and the solvent's path drawn as arrows -- one across the gel for the permeation drive, one
     into each face for the re-swelling.  Called after the curves are drawn: it adds head room for the names.
     kind: 'permeation' | 'reswelling'."""
@@ -458,12 +458,12 @@ def fig_displacement_evolution(comp=None, perm=None, lvl=None, perm_fit='drive',
 # partial-stress profiles across the cell (two-piston decks)
 # ---------------------------------------------------------------------------------------------
 SPECIES_COLORS = dict(s='#0072B2', p='#D55E00', t='#222222')   # solvent / polymer / total: Okabe-Ito blue and vermilion + black,
-                                                               # distinct under every colour-vision deficiency and in grey
+                                                               # distinct under every color-vision deficiency and in gray
 RESERVOIR_SHADE = dict(color='#56B4E9', alpha=0.10, lw=0, zorder=0)
 
 
 def _fade(base, f):
-    """Colour `base` mixed towards white: f = 0 white, 1 the colour itself."""
+    """Color `base` mixed toward white: f = 0 white, 1 the color itself."""
     from matplotlib.colors import to_rgb
     r, g, b = to_rgb(base)
     return (1 - f * (1 - r), 1 - f * (1 - g), 1 - f * (1 - b))
@@ -565,7 +565,7 @@ def fig_stress_profiles(deck, lvl=None, phases=('hold',), comp='zz', n_curves=No
                     Line2D([0], [0], color='0.6', lw=1.2, label=f'earlier in the {word} (pale)'),
                     Line2D([0], [0], color='0.35', lw=3, label=f'end of the {word} (bold)')]
         ax.legend(handles=handles, loc='lower center', bbox_to_anchor=(0.5 * sum(x_gel), 0.035), bbox_transform=tr,
-                  ncol=2, fontsize=14, framealpha=0.95, borderaxespad=0.0)       # centred on the gel band, not on the axes
+                  ncol=2, fontsize=14, framealpha=0.95, borderaxespad=0.0)       # centered on the gel band, not on the axes
     fig.suptitle(f'Partial and total $\\sigma_{{{comp}}}$ profiles across the cell  |  {deck["cfg"].sim_name}', fontsize=13, fontweight='bold')
     return fig
 
@@ -819,13 +819,13 @@ def load_gel_volume(run, root=EQ_LOCAL, dt=0.005):
 
 
 def fig_gel_volume(GV, layout='single', tail=0.3, plateau=True, figsize=None):
-    """Gel volume over the equilibration, normalised by its first sample, as in the postprocessing script's convergence
+    """Gel volume over the equilibration, normalized by its first sample, as in the postprocessing script's convergence
     figure: the Rg-based volume Rg^3 and the bounding-box (BB) volume of the polymer (GV from load_gel_volume).
 
     layout   'single': both curves on one panel | 'stacked': one panel each on a shared time axis
     tail     fraction of the run, at its end, behind the quoted means (the postprocessing script quotes the last 30 %)
     plateau  True marks the step at which the deck's Rg-halt detected the plateau, when the log has it
-    The two differ by colour (VOLUME_COLORS) and by line weight (the BB trace is the thin, noisy one)."""
+    The two differ by color (VOLUME_COLORS) and by line weight (the BB trace is the thin, noisy one)."""
     import numpy as np
     if GV is None:
         return None

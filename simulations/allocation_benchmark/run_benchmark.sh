@@ -115,13 +115,13 @@ if [ "${BENCH_LOCAL:-0}" = "1" ]; then
     RC=$?
 else
     # MAP=node is the production layout (run_lammps.sh): ranks dealt round-robin across the nodes.
-    # MAP=core fills each node before the next, so neighbouring ranks usually share a node.
+    # MAP=core fills each node before the next, so neighboring ranks usually share a node.
     if [ "$MAP" = "core" ]; then MAPSPEC="ppr:${TASKS_PER_NODE}:node:pe=${CPUS}"; else MAPSPEC="node:pe=${CPUS}"; fi
     mpirun -n "$NTASKS" --bind-to core --map-by "$MAPSPEC" --report-bindings \
         "$LMP" -sf omp -pk omp "$CPUS" "${VARS[@]}" -in "$DECK" -log log.lammps -screen none \
         2> bindings.txt &
     PID=$!
-    # Same teardown-hang defence as run_lammps.sh, with a short grace: an idle 8-node job costs real SUs.
+    # Same teardown-hang defense as run_lammps.sh, with a short grace: an idle 8-node job costs real SUs.
     while kill -0 "$PID" 2>/dev/null; do
         if grep -q "Total wall time" log.lammps 2>/dev/null; then
             for _ in 1 2 3 4 5 6; do kill -0 "$PID" 2>/dev/null || break; sleep 5; done

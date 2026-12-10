@@ -28,7 +28,7 @@ the notebook-only add_more_plates_to_gel code of 2026-07/08, which put the six
 plates ON the faces of the periodic box and deleted every polymer bead within
 1 sigma of them (the network was cut to fit the box).  Here nothing is cut:
 
-  * the gel is made whole (bond-graph unwrap) and centred;
+  * the gel is made whole (bond-graph unwrap) and centered;
   * the bath is CROPPED to the margins asked for, so the production run does not
     carry the large equilibration bath (x, y stay periodic; the solvent pairs the
     new periodic seam brings closer than overlap_min are removed);
@@ -253,7 +253,7 @@ def read_data(path):
 # ---------------------------------------------------------------------------
 def unwrap_gel(xyz, is_poly, bonds_idx, L):
     """Make the network whole: breadth-first walk over the bond graph, each bonded
-    neighbour placed in the image nearest its parent.  Returns (xyz, n_crossing, comp):
+    neighbor placed in the image nearest its parent.  Returns (xyz, n_crossing, comp):
     n_crossing = bonds that crossed a periodic boundary in the input, comp = bond-graph
     component of every polymer bead (-1 for the rest).  Raises if
     the network closes on itself through a boundary (a gel that reaches its own
@@ -320,7 +320,7 @@ def seam_overlaps(xyz, typ, lx, ly, r):
     """Indices of the solvent beads to delete so that no pair involving a solvent
     bead is closer than r THROUGH the new x,y periodicity (z is finite).  Only pairs
     the new seam creates count -- pairs already that close inside the box are the
-    input's own (e.g. the bonded neighbours of an unrelaxed lattice) and are left
+    input's own (e.g. the bonded neighbors of an unrelaxed lattice) and are left
     alone.  Greedy: of a solvent-solvent pair the second bead goes; of a
     solvent-polymer pair the solvent goes.  Returns (indices, n_seam_pairs, n_pp),
     n_pp = polymer-polymer pairs across the seam (the margin is then too small)."""
@@ -451,7 +451,7 @@ def convert(cfg: Config):
         print('  WARNING: the gel is within 3 sigma of its periodic image -- it was NOT swelling freely in the input')
 
     # ---- (c) crop the bath ------------------------------------------------------
-    # wanted half-extents from the BB centre, per side (the feed / permeate reservoirs may differ)
+    # wanted half-extents from the BB center, per side (the feed / permeate reservoirs may differ)
     want_lo = 0.5 * L_bb + cfg.plate_park_gap + np.array([cfg.bath_margin_xy, cfg.bath_margin_xy, cfg.reservoir_perm])
     want_hi = 0.5 * L_bb + cfg.plate_park_gap + np.array([cfg.bath_margin_xy, cfg.bath_margin_xy, cfg.reservoir_feed])
     # the solvent is folded around the gel: at most half the input box is available on each side
@@ -462,7 +462,7 @@ def convert(cfg: Config):
             print(f'  NOTE: the input box is too small in {d} for the margin asked for '
                   f'({want_lo[k] + want_hi[k]:.2f} > {L[k]:.2f}): keeping the whole input length '
                   f'(margin {0.5 * (L[k] - L_bb[k]) - cfg.plate_park_gap:.2f} sigma per side instead)')
-    # solvent is folded around the COM, the crop is centred on the BB centre: refold around it
+    # solvent is folded around the COM, the crop is centered on the BB center: refold around it
     xyz[is_solv] -= L * np.round((xyz[is_solv] - ctr) / L)
     inside = np.all((xyz > ctr - half_lo) & (xyz < ctr + half_hi), axis=1) | is_poly
     n_crop = int((~inside).sum())
@@ -477,7 +477,7 @@ def convert(cfg: Config):
     half2 = half_lo + half_hi                      # the cropped box lengths
     print(f'  bath cropped to {half2[0]:.2f} x {half2[1]:.2f} x {half2[2]:.2f}: removed {n_crop} solvent beads '
           f'({int(is_solv.sum())} kept)')
-    xyz = xyz - (ctr - half_lo)                    # box origin at 0: gel centred in x, y
+    xyz = xyz - (ctr - half_lo)                    # box origin at 0: gel centered in x, y
     bb_lo, bb_hi = bb_lo - (ctr - half_lo), bb_hi - (ctr - half_lo)
     lx, ly = half2[0], half2[1]
 
@@ -604,7 +604,7 @@ def validate(typ, xyz, bonds, box, n_old=0, overlap_min=0.8, verbose=True, plate
     a pair with a new wall bead (index >= n_old) or a pair of mobile beads that is close
     only through the new x,y periodicity; solvent-plate and wall-wall pairs are off in the
     deck and exempt, and pairs already that close in the input are reported, not failed
-    (the deck's Phase 0 minimises); (2) every bond shorter than the
+    (the deck's Phase 0 minimizes); (2) every bond shorter than the
     FENE limit with NO periodic wrap (the gel is whole); (3) the gel, the two wet pistons
     and exactly the layout's plates (`plates`) present;
     (4) solvent and polymer between the wet pistons; (5) every plate inside the box
@@ -723,7 +723,7 @@ def plot_profiles(typ, xyz, box, info, out_png):
         a, b = [j for j in range(3) if j != k]
         edges = np.arange(0.0, L[k] + 0.5, 0.5)
         zc = 0.5 * (edges[1:] + edges[:-1])
-        # density inside the column through the gel centre (the deck's core column), not the box average
+        # density inside the column through the gel center (the deck's core column), not the box average
         lo, hi = info['gel_bb_lo'], info['gel_bb_hi']
         col = (xyz[:, a] > lo[a]) & (xyz[:, a] < hi[a]) & (xyz[:, b] > lo[b]) & (xyz[:, b] < hi[b])
         area = (hi[a] - lo[a]) * (hi[b] - lo[b])

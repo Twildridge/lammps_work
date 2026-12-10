@@ -30,22 +30,22 @@ Read from `lmp -h`, `build/CMakeCache.txt`, the compiler flag files and the buil
 | Built | 2026-03-04 on Expanse, Slurm job 46984163 (`build-lammps.o46984163.exp-1-06.log`) |
 | Compiler | GCC 10.2.0, C++17 |
 | MPI | Open MPI 4.1.3 |
-| Compiler flags | `-fopenmp -march=znver2 -mtune=znver2`, and **no optimisation flag** (see below) |
+| Compiler flags | `-fopenmp -march=znver2 -mtune=znver2`, and **no optimization flag** (see below) |
 | Integer sizes | `LAMMPS_SMALLBIG` (the default) |
 | FFT | FFTW 3.3.10 (not used: no deck has a kspace style) |
 | Packages needed | MOLECULE, OPENMP |
 | Packages installed | ASPHERE BODY CLASS2 COLLOID COLVARS COMPRESS CORESHELL DIPOLE EXTRA-FIX EXTRA-MOLECULE EXTRA-PAIR GRANULAR KOKKOS KSPACE MANYBODY MC MISC MOLECULE OPENMP PERI POEMS QEQ REAXFF REPLICA RIGID SHOCK SPIN SRD VORONOI |
 
-### The binary is not optimised
+### The binary is not optimized
 
 `build_lammps.sh` passes `-DCMAKE_CXX_FLAGS="-std=c++11"` and no `CMAKE_BUILD_TYPE`. LAMMPS only applies its default build type (`RelWithDebInfo`, which brings `-O2`) when both of those are unset, so setting the flags by hand switched the default off and nothing replaced it. The compiler therefore ran at its own default, `-O0`. The flag files in the build directory contain no `-O` option and the machine code of the pair routine confirms it.
 
 This does not make any result wrong. It makes every run slower than it needs to be; by how much has not been measured. Every production run so far used this binary, so:
 
-- do not rebuild in place. A rebuilt, optimised binary is a different binary, and a paper should say which one produced which runs;
-- to try an optimised build, install it under a new path and compare one short run for speed and for agreement with the existing output before changing `LMP_BIN`.
+- do not rebuild in place. A rebuilt, optimized binary is a different binary, and a paper should say which one produced which runs;
+- to try an optimized build, install it under a new path and compare one short run for speed and for agreement with the existing output before changing `LMP_BIN`.
 
-An optimised configure line with only what the decks need (not yet built or tested):
+An optimized configure line with only what the decks need (not yet built or tested):
 
 ```bash
 module reset; module load gcc/10.2.0 openmpi/4.1.3 cmake/3.21.4
@@ -54,7 +54,7 @@ cmake -D BUILD_MPI=ON -D BUILD_OMP=ON -D PKG_MOLECULE=ON -D PKG_OPENMP=ON \
 cmake --build . -j 32
 ```
 
-The Pod build script has the same configure line, so the Pod binary is presumably unoptimised as well. That has not been checked.
+The Pod build script has the same configure line, so the Pod binary is presumably unoptimized as well. That has not been checked.
 
 ### Other things the check found
 

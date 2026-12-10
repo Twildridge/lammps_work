@@ -69,7 +69,7 @@ HEAD_LIMIT = 2000          # the Masses section sits in the first few dozen line
 
 
 def new_name(comment):
-    """Old comment text -> new one-word name, or None when it is not recognised."""
+    """Old comment text -> new one-word name, or None when it is not recognized."""
     key = re.split(r'\(|—|--', comment)[0].strip().lower()      # drop "(frozen)", "— mobile (was type 5)", ...
     return OLD_TO_NEW.get(key)
 
@@ -119,7 +119,7 @@ def relabel_head(lines, fname, add=True):
         new = f'{parsed[k][0]}  # {names[k]}\n'.encode()
         changed |= new != lines[i]
         out[i] = new
-    note = ('renamed' if changed else '') + (f' (not recognised, kept: {unknown})' if unknown else '')
+    note = ('renamed' if changed else '') + (f' (not recognized, kept: {unknown})' if unknown else '')
     return out, note.strip()
 
 
@@ -170,7 +170,7 @@ def main():
         if note:
             n += note.startswith('renamed')
             print(f'{note:>10s}  {p}' if note == 'renamed' else f'{p}\n    {note}')
-    print(f"{n} of {len(files)} files {'would be ' if a.dry_run else ''}relabelled")
+    print(f"{n} of {len(files)} files {'would be ' if a.dry_run else ''}relabeled")
 
 
 if __name__ == '__main__':

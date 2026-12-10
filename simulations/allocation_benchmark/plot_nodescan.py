@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from collect_results import PRODUCTION_STEPS  # noqa: E402
 from plot_results import SERIES, SURFACE, INK, INK2, style  # noqa: E402
 
-SETTINGS = (                       # fixed order and colour, never cycled
+SETTINGS = (                       # fixed order and color, never cycled
     ('node', 5.0, 'map node, cutoff 5.0 (production today)', SERIES[0]),
     ('core', 5.0, 'map core, cutoff 5.0 (Slurm change only)', SERIES[1]),
     ('core', 2.5, 'map core, cutoff 2.5 (both changes)', SERIES[2]),

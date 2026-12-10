@@ -22,7 +22,7 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # lib/add_more_plates_to_gel.py --layout x_plates on an equilibrated slab_with_support_single
 # run (here the random f = 4 network). Load-only run: no unload, no fine displacement file;
 # docs/running_simulations.md 5b ("D_c in shear (parked)") lists the knobs that switch them on.
-# Analyse with DECK = "simple_shear_iso" in the shear notebooks.
+# Analyze with DECK = "simple_shear_iso" in the shear notebooks.
 
 FOLDER=simple_shear
 export DECK_FILE=simple_shear_isolated

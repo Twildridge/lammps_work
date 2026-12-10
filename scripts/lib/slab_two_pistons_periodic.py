@@ -497,7 +497,7 @@ def convert(cfg: Config):
           f'existing {int(in_perm.sum())} in the region (empty sub-intervals are filled to rho_bulk)')
     # Pad ONLY below the existing layer.  Filling interior voids (e.g. the 1-2 sigma slot a
     # solvent-VISIBLE old piston leaves in the 14000000 smoke-test file) by random insertion
-    # packs the beads toward the slot centre (both sides are liquid-bounded) and leaves a
+    # packs the beads toward the slot center (both sides are liquid-bounded) and leaves a
     # local over-density; such a void is reported here instead and closes during the
     # NPT-piston settle (the pistons regulate the reservoir pressure).  The 14000002 input
     # (transparent piston) has no void.
@@ -913,7 +913,7 @@ def cut_two_pist(input_file, output_file=None, keep_frac=0.5, log_info=True, fee
         the feed piston move DOWN by D, so the feed reservoir sits on the new face exactly
         as it sat on the old one, and zhi comes down by D (same vacuum margin);
       * a moved solvent bead closer than OVERLAP_MIN to an atom below the cut is deleted.
-    The new face is a cut face (dangling ends), not an as-prepared one; the deck's minimise +
+    The new face is a cut face (dangling ends), not an as-prepared one; the deck's minimize +
     NPT-piston settle relax it.  Made for the half-thickness L^2 test of the hold relaxation
     (tau_1 = L^2/(4 pi^2 D_c) must fall 4x).  Returns the info dict.
 

@@ -25,7 +25,7 @@
 #
 # Input: <stem>_x_plates.data from scripts/lib/add_more_plates_to_gel.py
 #   (lib/add_more_plates_to_gel.py, layout = x_plates): the CONVERTER of an equilibrated
-#   ISOLATED-gel snapshot -- gel made whole and centred, bath cropped to bath_margin_xy /
+#   ISOLATED-gel snapshot -- gel made whole and centered, bath cropped to bath_margin_xy /
 #   reservoir_z, two full-width wet pistons (types 5 feed above, 6 permeate below) with
 #   vacuum margins, and TWO solvent-transparent GRIP PLATES (types 8 x-lo, 9 x-hi) PARKED
 #   plate_park_gap (3 sigma) outside the gel's x bounding-box faces.  This deck SEATS the
@@ -123,7 +123,7 @@
 #   The notebooks divide G by the NETWORK strain = the interior slope du_z/dx of the steady
 #   cumulative displacement profile (disp_z_polymer_cum), as the periodic deck.
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:   read, delete any extra plates, brief minimize + short Langevin NVT, pistons and
 #                grip plates frozen, gel pinned.
 #   - Phase 1:   NPT-PISTON SETTLE of both wet pistons at P_target (the compression deck's
@@ -474,7 +474,7 @@ compute fp_perm piston_perm group/group mobile
 variable area        equal lx*ly
 variable P_feed_meas equal  c_fp_feed[3]/v_area
 variable P_perm_meas equal -c_fp_perm[3]/v_area
-# grip tractions: 0 until the grips exist (redefined in the characterisation)
+# grip tractions: 0 until the grips exist (redefined in the characterization)
 variable S_r equal 0.0
 variable S_l equal 0.0
 variable N_r equal 0.0
@@ -489,7 +489,7 @@ variable x_pl_l  equal c_pl_l_com[1]
 variable x_pl_r  equal c_pl_r_com[1]
 variable seat_l  equal c_pl_l_com[1]+v_contact_gap      # the plates' seat planes = the gripped faces once seated
 variable seat_r  equal c_pl_r_com[1]-v_contact_gap
-variable area_face equal 1.0                             # redefined (Rg face area) in the characterisation
+variable area_face equal 1.0                             # redefined (Rg face area) in the characterization
 variable Np_l equal -c_fp_pl_l[1]/v_area_face
 variable Np_r equal  c_fp_pl_r[1]/v_area_face
 
@@ -698,7 +698,7 @@ print ">>> seated (step $(step)):  gel Rg x $(v_gel_xl_rg:%.2f) .. $(v_gel_xr_rg
 print ">>>   P_feed_meas=$(v_P_feed_meas:%.4f) P_perm_meas=$(v_P_perm_meas:%.4f)  T=$(c_mobile_temp:%.4f)"
 
 # ----- end of the Langevin stages.  The production integrators are created in the
-# characterisation below, once the grips exist (they are integrated apart from the
+# characterization below, once the grips exist (they are integrated apart from the
 # thermostatted atoms).  No steps run in between.
 unfix lang_settle
 unfix nve_mob
@@ -711,7 +711,7 @@ run 0
 
 
 # ==========================================================================
-#      GEL CHARACTERISATION: faces, grips, tracking slabs, measurement core   [ONCE]
+#      GEL CHARACTERIZATION: faces, grips, tracking slabs, measurement core   [ONCE]
 # ==========================================================================
 # Everything here is frozen to numbers from the seated configuration ($(...)).
 # The gripped faces are the plates' SEAT PLANES (plate x +/- contact_gap), not the live Rg

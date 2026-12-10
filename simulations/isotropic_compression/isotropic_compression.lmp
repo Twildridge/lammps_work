@@ -47,12 +47,12 @@
 #   plate x-hi - core_margin] x [same in y], and likewise along x and y -- so each
 #   profile reads bath | gel | bath with no lateral bath mixed into the gel bins.
 #   The column follows the plates (dynamic regions) and the per-atom stress is
-#   divided by the LIVE column cross-section, so the normalisation tracks the
+#   divided by the LIVE column cross-section, so the normalization tracks the
 #   compression (the old deck divided a static atom group by a fixed volume).
 #   Files along z carry the two-piston names (sigmazz_polymer_..., read unchanged
 #   by lib/uniaxial.py); along x and y they are tagged _alongx / _alongy.
 #
-# Behaviour:
+# Behavior:
 #   - Phase 0:    read + brief minimize + short Langevin NVT (mobile), all walls frozen.
 #   - Phase 1:    NPT-PISTON SETTLE of both wet pistons at P_target (Langevin on mobile).
 #   - Phase 1.25: SEATING: the six plates travel over the common time t_seat to
@@ -78,7 +78,7 @@
 # What changed from the 2026-08 deck (the seven issues of the 2026-09-29 review):
 #   1. no whole-run osmotic path file: Pi is measured in the holds only, and K is
 #      an increment from the measured eps_vol = 0 reference;
-#   2. live normalisation (dynamic column, live cross-section) instead of a static
+#   2. live normalization (dynamic column, live cross-section) instead of a static
 #      group over a fixed bulk_vol;
 #   3. the reference window writes the same profile set as the holds, and the
 #      notebooks subtract it;
@@ -327,7 +327,7 @@ variable aniso_nevery  index 5000
 variable aniso_nrepeat index 20
 variable aniso_nfreq   index 100000
 
-# ghost cutoff: >= the longest bond (FENE R0 = 1.5) and the neighbour cutoff.  5.0
+# ghost cutoff: >= the longest bond (FENE R0 = 1.5) and the neighbor cutoff.  5.0
 # made Comm ~47 % of the wall time on this geometry (2026-07 runs).
 variable comm_cutoff   index 2.0
 # `error` (not `warn`): nothing may leave this box (vacuum margins, walls), so a
@@ -840,7 +840,7 @@ print ">>> Phase 2 prep done"
 # ==========================================================================
 # As the two-piston decks: every plate travels v = d/t over the COMMON time t_seat
 # to contact_gap short of the BB face it loads, so none arrives early and shoves the
-# gel off-centre; ballistic translation (nve + setforce 0 + set velocity), stopped
+# gel off-center; ballistic translation (nve + setforce 0 + set velocity), stopped
 # by zeroing the velocity.  The plates are transparent to solvent, so they slide
 # through the bath.  After nsteps_settle with the plates fixed, the REFERENCE EDGE
 # of each axis is L0 = seated plate gap - 2 contact_gap: the length of gel the plates

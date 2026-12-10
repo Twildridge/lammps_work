@@ -23,7 +23,7 @@ piston at 0.85, support spacing 0.2, bond_switch 3 / seed 7).
 
 --network rot45 (2026-11-07): the diamond lattice rotated 45 degrees about y, periodic across x
 and y (periodic_data_file_generator.py 'rot45'), the standard gel of the compression + permeation
-programme from this date on (the random networks were too heterogeneous; a controlled lattice is
+program from this date on (the random networks were too heterogeneous; a controlled lattice is
 wanted, and the compression side then measures (C11 - C12)/2).  Knobs per N:
   a_eq(N)     5.28 ((N - 1)/4)^0.59 -- the 5-bead LATTICE's equilibrium lattice constant at
               P* = 1.5 (5.33 in plane / 5.26 along z on the 14000002 slab; the isolated rot45 gel

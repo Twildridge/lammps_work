@@ -11,7 +11,7 @@
 # fought over .git locks and 22/287 jobs logged "no such ref was fetched" (the
 # whole P=1.00 batch). A losing racer could also have been mid-rebase or holding
 # someone else's autostash when the next one started. Fixes:
-#   - flock serialises the repo access, so only one job touches .git at a time;
+#   - flock serializes the repo access, so only one job touches .git at a time;
 #   - a freshness stamp means the rest skip instead of re-fetching 41 times;
 #   - fetch + `merge --ff-only` replaces rebase/autostash, so a dirty or diverged
 #     tree is left exactly as-is rather than half-rewritten.
@@ -34,7 +34,7 @@ sync_lammps_work() {
     fi
 
     if ! command -v flock &>/dev/null; then
-        echo ">>> flock not available — skipping sync (cannot serialise safely)"; return 0
+        echo ">>> flock not available — skipping sync (cannot serialize safely)"; return 0
     fi
 
     (

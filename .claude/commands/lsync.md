@@ -9,7 +9,7 @@ allowed-tools: Bash(sh -c:*)
 Above is the output of `git_sync.sh` — the same script behind the `lsync` shell
 alias, so this command and the terminal do exactly the same thing.
 
-Summarise in one or two lines: what was committed and pushed, or that there was
+Summarize in one or two lines: what was committed and pushed, or that there was
 nothing to commit.
 
 If the pull hit a rebase conflict, name the conflicting files and stop — report

@@ -1,6 +1,6 @@
 # batch_prologue.sh -- the first command of every .batch, right after its #SBATCH header:
 #     source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
-# It pulls lammps_work (serialised, fast-forward only: node_git_sync.sh) and, on the first pass,
+# It pulls lammps_work (serialized, fast-forward only: node_git_sync.sh) and, on the first pass,
 # re-execs the freshly pulled copy of the batch, so the knobs below the source line come from the
 # current file and not from the copy sbatch took at submission. Then it sets the MPI environment,
 # loads the LAMMPS modules and exports LAMMPS_WORK_DIR. Outside SLURM it only sets the paths.

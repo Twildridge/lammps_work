@@ -166,7 +166,7 @@ pair_style lj/cut 1.122
 pair_coeff * * 0.0 ${sigma} 0.0       # default: all off
 pair_coeff 1 1 ${epsSS} ${sigma} 1.122  # solvent–solvent
 
-# Skip neighbour-list build for purely zero-interaction pairs
+# Skip neighbor-list build for purely zero-interaction pairs
 # neigh_modify exclude type 2 2
 # neigh_modify exclude type 3 3
 # neigh_modify exclude type 2 3

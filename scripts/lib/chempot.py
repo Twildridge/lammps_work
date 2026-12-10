@@ -78,7 +78,7 @@ def read_planes(path):
 
 
 def _wca_sum(d, eps, rc, shift):
-    """sum over the neighbour columns of eps * (4 (r^-12 - r^-6) - U(rc)); missing neighbours (inf) give 0."""
+    """sum over the neighbor columns of eps * (4 (r^-12 - r^-6) - U(rc)); missing neighbors (inf) give 0."""
     ok = np.isfinite(d)
     s6 = np.where(ok, d, 1.0) ** -6
     return np.where(ok, eps * (4.0 * (s6 * s6 - s6) - shift), 0.0).sum(1)
@@ -117,7 +117,7 @@ def reduce_frame(job):
         m = min(o['chunk'], n_tot - start)
         p = rng.random((m, 3)) * [L[0], L[1], hi - lo] + [0.0, 0.0, lo]
         k = o['k']
-        while True:                                                                  # enough neighbour columns for the densest point
+        while True:                                                                  # enough neighbor columns for the densest point
             d, j = tree.query(p, k=k, distance_upper_bound=o['rc'], workers=o['workers'])
             if not np.isfinite(d[:, -1]).any():
                 break

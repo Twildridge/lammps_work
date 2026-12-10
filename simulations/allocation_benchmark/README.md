@@ -161,7 +161,7 @@ NETWORK=rot45 bash submit_benchmark.sh nodescan             # submitted 2026-11-
 
 Per N (5 and 15): 128 x 1 core cc2.5 on 1/2/3/4/6/8 nodes three times each and once on 16;
 128 x 1 core cc5.0 (the Slurm-only answer, deck unchanged) once on 1/3/4/6/8; 128 x 1 node
-cc2.5 and 64 x 2 core cc2.5 once on 2 and 4 nodes. `submit_benchmark.sh` now honours
+cc2.5 and 64 x 2 core cc2.5 once on 2 and 4 nodes. `submit_benchmark.sh` now honors
 `NETWORK` and `NS` for every tier. `allocation_benchmark.batch` does not refresh the figure, so
 after the last job run on the login node:
 
@@ -177,14 +177,14 @@ python plot_layouts.py ~/Documents/lammps_runs/allocation_benchmark/results.csv 
 nodes at 128 x 1, one line per setting (production today, map core only, map core + cutoff 2.5),
 the bar through each point spanning the slowest and fastest repeat.  Completed 2026-11-07 23:42,
 56 runs, all valid, about 420 SU.  Repeat spread on the compute partition reached 20-30 % at 3-6
-nodes (node placement differs between jobs), so neighbouring node counts inside the bars are ties.
+nodes (node placement differs between jobs), so neighboring node counts inside the bars are ties.
 
 **Deck change made the same evening.** Every active deck under `simulations/` now sets
 `variable comm_cutoff index 2.5` and issues `comm_modify cutoff ${comm_cutoff}` once the bonds
 are relaxed: `slab_with_support.lmp` (and its symlink `chain_length_testing.lmp`) and
 `pure_polymer.lmp` keep 5.0 through the push-off of a fresh file and switch right after it; the
 two-piston, phase and solvent decks, which read relaxed files, switch at start-up. `-var
-comm_cutoff 5.0` restores the old behaviour. **Decision 2026-11-08:** `MPI_MAP_BY=core` in `scripts/lib/site.sh` (the runner maps `ppr:128:node:pe=1`) and 6 nodes x 128 x 1 in
+comm_cutoff 5.0` restores the old behavior. **Decision 2026-11-08:** `MPI_MAP_BY=core` in `scripts/lib/site.sh` (the runner maps `ppr:128:node:pe=1`) and 6 nodes x 128 x 1 in
 every production batch; the summary table is in `docs/running_simulations.md` §5f.
 
 ## Running it on Expanse

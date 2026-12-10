@@ -209,7 +209,7 @@ def sync_equilibration(nbeads, local=EQ_LOCAL, remote_roots=EQ_REMOTE, interacti
     run directory, when a synced run lacks one of the traces that was not already found absent on the cluster
     (remembered in local/.sync_absent.json), or force=True (clears that memory); the download skips files
     whose local copy is at least as new, so force=True on a run still in flight only fetches what grew.
-    Returns the list of N with a local run directory afterwards."""
+    Returns the list of N with a local run directory afterward."""
     import uniaxial as uni
     local = Path(local).expanduser()
     import json
@@ -469,7 +469,7 @@ def load_network_modes(traj_dir, gels=None, cache=None):
 def load_void_persistence(traj_dir, gels=None, cache_dir=None, probes=(1.0, 1.5), last=100):
     """Frozen-pore fraction of every gel found: screen_voids.void_persistence on the gel's reference trajectory
     (the last `last` frames; the compression decks write 16, 10k steps apart = 750 tau).  For each probe radius
-    r_p a grid point is a pore in a frame when no polymer bead centre lies within r_p of it; Phi is the share of
+    r_p a grid point is a pore in a frame when no polymer bead center lies within r_p of it; Phi is the share of
     the pore pattern that stays in place over the window: 0 = every point is a pore equally often (the pores are
     thermally renewed), 1 = the same points are pores in every frame (permanent pores).
     -> {label: dict(phi={r_p: Phi}, empty={r_p: pore volume fraction}, span_tau, n_frames)}.
@@ -524,8 +524,8 @@ def print_network_table(MODES):
 
 def fig_network_compare(MODES, out=None, voids=None, r_p=1.0):
     """One column of the top row per gel: the mean network in a thin slab (3.5 mean chords each way) with every
-    bead's rms in-plane displacement as a disc (crosslinkers dark; a strand's partner crosslinker that lies
-    outside the slab is a dashed hollow circle, so every crosslinker shows its f strands).  Bottom row, one colour per gel: (a) the fluctuation budget in
+    bead's rms in-plane displacement as a disk (crosslinkers dark; a strand's partner crosslinker that lies
+    outside the slab is a dashed hollow circle, so every crosslinker shows its f strands).  Bottom row, one color per gel: (a) the fluctuation budget in
     units of the squared mean chord, (b) the frozen fraction of the chain beads against the length scale in mean
     chords, (c) the distribution of the chord extension.  The one legend sits under the figure.
     voids (load_void_persistence): a box on each map with the gel's frozen-pore fraction Phi at probe radius r_p."""
@@ -536,7 +536,7 @@ def fig_network_compare(MODES, out=None, voids=None, r_p=1.0):
         return None
     labels = list(MODES)
     ng = len(labels)
-    known = list(NETWORK_GELS)          # a listed gel keeps its colour whichever of the others are present
+    known = list(NETWORK_GELS)          # a listed gel keeps its color whichever of the others are present
     extra = [lab for lab in labels if lab not in known]
     col = {lab: NETWORK_COLORS[(known.index(lab) if lab in known else len(known) + extra.index(lab)) % len(NETWORK_COLORS)]
            for lab in labels}
@@ -598,7 +598,7 @@ def fig_network_compare(MODES, out=None, voids=None, r_p=1.0):
     axf.set_xscale('log'); axf.set_xlim(0.1, 10); axf.set_ylim(-0.03, 1.03)
     axf.set_xlabel(r'length scale  $2\pi/q$  (mean chords)', fontsize=fs_lab)
     axf.set_ylabel(r'frozen fraction  $f_s$', fontsize=fs_lab)
-    axf.set_title('(b) chain-bead localisation (dashed: mesh scale)', fontsize=18)
+    axf.set_title('(b) chain-bead localization (dashed: mesh scale)', fontsize=18)
     axf.grid(alpha=0.3)
     axx.set_xlim(0, 1.1); axx.set_ylim(bottom=0)
     axx.set_xlabel(r'chord extension  $|R|/(nb)$', fontsize=fs_lab)
@@ -611,9 +611,9 @@ def fig_network_compare(MODES, out=None, voids=None, r_p=1.0):
     axl.axis('off')
     axl.legend(handles=[Line2D([], [], color=col[lab], lw=6, label=lab) for lab in labels]
                + [Line2D([], [], marker='o', ls='', color='0.15', alpha=0.4, ms=16, label='crosslinker cloud (maps)'),
-                  Line2D([], [], marker='o', ls='', color='0.55', alpha=0.4, ms=16, label='chain-bead cloud (maps, gel colour)')],
+                  Line2D([], [], marker='o', ls='', color='0.55', alpha=0.4, ms=16, label='chain-bead cloud (maps, gel color)')],
                loc='center', ncol=ng + 2, fontsize=16, frameon=False)
-    fig.suptitle(r'Network modes of the $\varepsilon = 0$ reference state: disc radius = rms in-plane displacement of the bead',
+    fig.suptitle(r'Network modes of the $\varepsilon = 0$ reference state: disk radius = rms in-plane displacement of the bead',
                  fontsize=19, fontweight='bold')
     if out is not None:
         fig.savefig(out, dpi=150, bbox_inches='tight')

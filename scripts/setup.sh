@@ -18,7 +18,7 @@
 #      any folder with the allocation of the cluster it is on)
 #   3. the Claude Code /lsync command, only on a machine that has Claude Code (--no-claude skips it)
 #   4. ~/Documents/lammps_data/input_data, the folder the runner reads .data files from
-# On a cluster (scripts/lib/site.sh recognises Expanse and Pod; a laptop skips this part)
+# On a cluster (scripts/lib/site.sh recognizes Expanse and Pod; a laptop skips this part)
 #   5. what the jobs need that a clone does not bring:
 #      Pod      the conda environment lammps_analysis (python 3.11, numpy, scipy, matplotlib, pandas),
 #               which the jobs activate for the plotters: created if missing, verified either way;

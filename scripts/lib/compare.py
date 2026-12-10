@@ -14,7 +14,7 @@ First comparison: D_c and kappa as functions of the solvent volume fraction phi_
   closures and fig_states (b) use.  Their hold-relaxation D_c (uni.fit_Dc) is a LOAD measurement
   and is NOT used here (2026-10-21): the hold starts from the ramp's face skins plus an undrained
   interior strain (the 2026-10-20 amplitude-spectrum analysis), and its D_c moves with the mode
-  count, trim and window (0.05-0.085 on run 7).  It stays in the compression notebooks, labelled LOAD.
+  count, trim and window (0.05-0.085 on run 7).  It stays in the compression notebooks, labeled LOAD.
 
   Unload (free re-swelling after a hold; deck Phase 2c, files _u<lvl>).  The ONLY compression-side
   D_c in this comparison: the re-swelling profile fit of every level that has an unload
@@ -649,7 +649,7 @@ def print_closures(ccfg, X):
     print("\nCLOSURES between estimates that share no measurement and are at a common state  (|a - b| against the combined half-width)")
     lab = lambda e: f"{e['deck'][:4]}. {_plain(e['what'])}" + (f" [{e['lvl']}, {e['run']}]" if e['lvl'] else '')
     for r in rows:
-        if r['status'] == 'state':                  # summarised below: one line per level, not one per pair
+        if r['status'] == 'state':                  # summarized below: one line per level, not one per pair
             continue
         la, lb = lab(r['a']), lab(r['b'])
         fmt = '.3e' if r['q'] == 'q' else '.4f'
@@ -813,7 +813,7 @@ def fig_strain_solvent(ccfg, comp, lvl=None, layout='stacked'):
 
 
 def fig_thermo_pressure_norm(ccfg, perm):
-    """The permeation notebook's normalised thermodynamic-pressure figure (uni.fig_thermo_pressure_norm:
+    """The permeation notebook's normalized thermodynamic-pressure figure (uni.fig_thermo_pressure_norm:
     solvent, polymer and total traces with the back pressure removed, / dP_ext) with its two dash-dot
     guides dP_th = (4/3)(G/M) dP_ext, one per shear-modulus estimate (cfg.G_REF = the shear decks' G,
     cfg.G_COMP_REF = the lateral network stress of the compression holds; M = this run's).  The deck's
@@ -844,7 +844,7 @@ def _in_window(z, lo, hi):
 
 
 def fig_solvent_measures(ccfg, perm):
-    """The analogue of the permeation notebook's figure 7a for the membrane community: three measures
+    """The analog of the permeation notebook's figure 7a for the membrane community: three measures
     of "how much solvent is where", reference (zero flux, dashed) and steady permeation (solid), each
     with its 95 % band over frames / snapshots:
 
@@ -855,7 +855,7 @@ def fig_solvent_measures(ccfg, perm):
         density relative to the bulk; it is NOT 1 in the feed reservoir, whose solvent is denser under the feed
         pressure, and it counts solvent packed against the polymer that the calibration assigns to the network;
       * the PROBE POROSITY  eps_g  (lib/psd.py; a solvent-sized probe of radius cfg.PSD_R_PROBE, the fraction of
-        space its centre can occupy, as PoreBlazer in Marioni et al.) -- geometric, below the thermodynamic
+        space its center can occupy, as PoreBlazer in Marioni et al.) -- geometric, below the thermodynamic
         fraction because the excluded shell around every bead is counted as solid.
 
     The fractions sit on the right axis, scaled by rho_s,0 so the three curves are directly comparable (the
@@ -975,7 +975,7 @@ def _phi_axis(ax, ccfg):
     ax.grid(alpha=0.3)
 
 
-_EST_STYLE = {  # (marker, colour key) per permeation estimate; compression runs take blue shades and their own markers
+_EST_STYLE = {  # (marker, color key) per permeation estimate; compression runs take blue shades and their own markers
     ('Dc', 'transient'): ('D', 'vermillion'), ('Dc', 'steady phi'): ('s', 'orange'), ('Dc', 'steady u'): ('^', 'reddishpurple'),
     ('M', 'steady u'): ('D', 'vermillion'),
     ('kappa', 'dP'): ('D', 'vermillion'), ('kappa', 'v'): ('s', 'green'), ('kappa', 'Dc/M'): ('^', 'reddishpurple'), ('kappa', 'f'): ('v', 'black'),

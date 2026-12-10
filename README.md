@@ -2,7 +2,7 @@
 >
 > **Every document in this repository (this README, everything under `docs/`, the `*.md` notes, the method
 > notes at the end of the notebooks, and the comments in the scripts and LAMMPS decks) is 100 % AI-generated
-> (Claude, Anthropic), written in the course of developing and analysing the simulations.** It is working
+> (Claude, Anthropic), written in the course of developing and analyzing the simulations.** It is working
 > documentation of the code and its state, not a scientific publication, and it has not been independently
 > reviewed.
 >
@@ -55,7 +55,7 @@ lammps_work/
 └── archive/        superseded decks, notebooks and runners, kept for reading old runs
 ```
 
-Input `.data` files are not in the repo. They live in `lammps_data_files_local/` next to the clone on the author's Mac (catalogued in its `README.md`) and in `~/Documents/lammps_data/input_data/` on a cluster. The full tree, and the table of names changed on 2026-11-18 (`triaxial` → `uniaxial`, `shear_slab` → `simple_shear`, `compress_slab` → `isotropic_compression`), is in [docs/repository_layout.md](docs/repository_layout.md).
+Input `.data` files are not in the repo. They live in `lammps_data_files_local/` next to the clone on the author's Mac (cataloged in its `README.md`) and in `~/Documents/lammps_data/input_data/` on a cluster. The full tree, and the table of names changed on 2026-11-18 (`triaxial` → `uniaxial`, `shear_slab` → `simple_shear`, `compress_slab` → `isotropic_compression`), is in [docs/repository_layout.md](docs/repository_layout.md).
 
 ## Simulation types
 

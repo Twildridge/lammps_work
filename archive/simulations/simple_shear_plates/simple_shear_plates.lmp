@@ -10,7 +10,7 @@
 # 2026-04-28 protocol, with ONE addition: the mobile atoms now get Maxwell-
 # Boltzmann velocities at T = 1 before Phase 1a (velocity create, seed
 # vel_seed).  The *_with_plates.data file carries no Velocities section, and a
-# Nose-Hoover thermostat started from v = 0 on a minimised gel cannot heat it
+# Nose-Hoover thermostat started from v = 0 on a minimized gel cannot heat it
 # (it only rescales velocities): T crept at 0.03-0.5 through Phase 1 while the
 # thermostat variable wound up, then overshot -- FENE bonds > R0, lost atoms, or
 # an outright crash in the 2026-09-22 local smoke tests.  Continuations (cont=1)
@@ -54,7 +54,7 @@
 # Reduced LJ units: tau = sigma*sqrt(m/epsilon)
 # dt = 0.005 -> 1e6 steps ~ 4.1e3 tau
 #
-# Behaviour:
+# Behavior:
 #   - Phase 1a:  SKIPPED by default (phase1a_mode = 0) for the periodic-slab input:
 #                it is the P* = 1.5 aniso-NPH slab (bulk gel P = 1.50 at step 0),
 #                and the converter deletes the solvent beads the plate atoms
@@ -68,7 +68,7 @@
 #                force-controlled NPT-piston settle of the plates was tried and
 #                rejected 2026-09-22: the 1.5-sigma plate lattice is a ~0.7 kT
 #                sieve for solvent, so a force-driven plate sinks through the fluid.)
-#   - Phase 1b:  NVT with the plates frozen: the gel thermalises before any shear.
+#   - Phase 1b:  NVT with the plates frozen: the gel thermalizes before any shear.
 #   - Phase 4:   UNLOAD (optional, -var unload 1; OFF by default): plates driven back to gamma = 0, then a
 #                hold like Phase 3 with every output tagged _unload -- the residual-
 #                stress check (sigma_xz should return to the reference reading).
@@ -79,7 +79,7 @@
 #                symmetry; the notebooks subtract it anyway (G_SUBTRACT_REF) so G is a
 #                slope like M, and it doubles as the P* = 1.5 check (Step 7 / fig P_th).
 #   - Phase 2/3: STRAIN SWEEP over ${strains} (cumulative, incremental), the shear
-#                analogue of the compression sweep.  For each target:
+#                analog of the compression sweep.  For each target:
 #                  2. DRIVE -- plates driven at +/-vshear (fix move linear) until
 #                              gamma reaches the target (fix halt);
 #                  3. HOLD  -- plates frozen at that strain, gel NVT; the relaxed
@@ -136,14 +136,14 @@
 #      dimensions + bounds, polymer COM
 #   5) the TOTAL x-force on each plate / (lx*ly) = the shear stress the gel
 #      transmits to the boundary (plate_pressure_* columns 6-7, 2026-09-25): the
-#      shear analogue of the compression decks' piston pressure -> G_plate
+#      shear analog of the compression decks' piston pressure -> G_plate
 # Whole-run (stem-suffixed) trackers feed plot_lammps_log.py; per-level files are
-# tagged _${nsteps}_g<strain> (the shear analogue of _<hold>_c<strain>).
+# tagged _${nsteps}_g<strain> (the shear analog of _<hold>_c<strain>).
 #
 # Outputs, per level (${stem} = ${dataname}_${interaction}_${nsteps}):
 #   stress_data/stress_tensor_{polymer,solvent}_${stem}_g<γ>.dat    6-component bulk stress vs time (one row per nfreq block)
 #   stress_data/stress_series_${stem}_g<γ>.dat           fine block-averaged bulk stresses (xx yy zz xz, polymer | solvent) + plate sigma_xz (S_top S_bot) every
-#                                                        series_freq steps over drive + hold -- the analogue of piston_force_avg:
+#                                                        series_freq steps over drive + hold -- the analog of piston_force_avg:
 #                                                        the notebooks read the plateau <sigma_p,xz> from it (drift-tested block bootstrap)
 #   stress_data/stress_profile_z_{polymer,solvent}_${stem}_g<γ>.dat z-binned stress (gap direction)
 #   stress_data/shear_strain_${stem}_g<γ>.dat            step  gel_lz_initial  plate_sep  gamma  (drive + hold; same 4 columns as before:
@@ -153,7 +153,7 @@
 #   displacement_data/disp_x_polymer_cum_${stem}_g<γ>.dat   the same, CUMULATIVE since the gamma = 0 reference (2026-10-03): its
 #                                                        interior slope is the network strain G divides by (+ _cum_ref_${stem})
 #   volume_data/{gel_volume_bb,gel_dimensions_bb,gel_volume_rg,gel_dimensions_rg,box_dimensions,polymer_com}_${stem}_g<γ>.dat
-# gamma = 0 REFERENCE (Phase 1.5, files tagged _ref_${stem}, no _g suffix -- the analogue of the
+# gamma = 0 REFERENCE (Phase 1.5, files tagged _ref_${stem}, no _g suffix -- the analog of the
 #   compression deck's eps = 0 reference window):
 #   UNLOAD (Phase 4, only with -var unload 1): the same per-level files with the tag _unload in place of _g<γ>
 #   (stress_tensor_*, stress_profile_z_*, stress_series, shear_strain[_surface], disp_x_polymer, gel/box dims, polymer_com).
@@ -185,7 +185,7 @@
 #   Phase 2     -- the non-equilibrium shear drive (the plates already sit at the
 #                  level's positions): continuation lands straight in the Phase 3
 #                  hold for more steps at that strain.  Never re-drives the ladder.
-# The gel characterisation, bulk region and analysis definitions below the
+# The gel characterization, bulk region and analysis definitions below the
 # equilibration ARE re-run under cont=1 (they only need the current configuration).
 # NOTE: gamma is re-zeroed at the continued state (z_sep0 is re-snapshotted), so a
 # continuation's shear_strain file reads ~0; the level's gamma is the ${strains}
@@ -206,7 +206,7 @@ variable vel_seed      index 12345   # Maxwell-Boltzmann initial velocities (run
 # in-script default below (single strain 0.10) is used -- a command-line index
 # variable always takes precedence.  The sweep is CUMULATIVE: the plates are
 # driven FURTHER to each successive target (never unloaded), holding a
-# measurement window at each -- the shear analogue of the compression sweep's
+# measurement window at each -- the shear analog of the compression sweep's
 # `compressions` list.  cont=1 always supplies a single value here.
 # Keep the targets in the linear-elastic regime for a clean G; the curve itself
 # shows where linearity ends.
@@ -224,7 +224,7 @@ variable strains_list index "STALE-run_lammps.sh--no-list-passed--running-single
 # stopped by fix halt at the current ${strains} target, so strain_rate_ref and
 # nsteps_shear_base only set HOW FAST the plates move, not where they stop:
 #   vshear = 1.1 * strain_rate_ref * plate_sep / (2 * nsteps_shear_base * dt)
-# (the shear analogue of v_piston_prod).  nsteps_shear is the drive SAFETY CAP;
+# (the shear analog of v_piston_prod).  nsteps_shear is the drive SAFETY CAP;
 # the halt normally stops a 0.05-0.10 increment well inside it.
 variable strain_rate_ref   equal 0.10
 variable nsteps_shear_base index 285000   # steps a 0.10 increment would take at vshear/1.1
@@ -269,7 +269,7 @@ variable ref_nevery    equal 100
 variable ref_nfreq     index 10000
 variable ref_nrepeat   equal v_ref_nfreq/v_ref_nevery
 
-# ----- Fine block-averaged bulk stress series (the analogue of piston_force_avg) -----
+# ----- Fine block-averaged bulk stress series (the analog of piston_force_avg) -----
 # The bulk stress tensors are global scalars (no chunk lock), so one fix ave/time
 # can block-average them every series_freq steps across a whole drive + hold: the
 # notebooks read the plateau <sigma_p,xz> from this series with the same drift-tested
@@ -420,7 +420,7 @@ neigh_modify exclude type 4 4   # plate-plate: rigid sheets at 1.5 sigma spacing
 # The plates are position-controlled throughout: `fix move linear 0 0 0` holds
 # them (positions prescribed, forces ignored) during the equilibration and every
 # hold, and `fix move linear +/-vshear 0 0` translates them ballistically during
-# each drive -- the shear analogue of the compression deck's velocity-controlled
+# each drive -- the shear analog of the compression deck's velocity-controlled
 # piston/support.  No fix rigid (full-width periodic sheets, as the two-piston
 # decks).  Velocities zeroed here so the frozen sheets start at rest.  In Phase 1a
 # (mode 2) they are briefly released as NPT-pistons (see there).
@@ -441,7 +441,7 @@ variable P_bot_pair equal -c_fp_bot[3]/(lx*ly)   # gel pushes the bottom plate D
 # S_top = -F_x(top)/(lx*ly) = sigma_xz at the top plate (the gel drags the +x-driven
 # top plate back, -x, for gamma > 0 -> +sigma_xz), S_bot = +F_x(bot)/(lx*ly).  The
 # notebooks' G_plate = (plateau mean of (S_top+S_bot)/2 - reference) / gamma is the
-# boundary-based estimate, the shear analogue of M_piston (2026-09-25).
+# boundary-based estimate, the shear analog of M_piston (2026-09-25).
 compute fx_top plate_top reduce sum fx
 compute fx_bot plate_bot reduce sum fx
 variable S_top equal -c_fx_top/(lx*ly)
@@ -518,7 +518,7 @@ fix trk_box_bounds all print ${stress_freq} "$(step) $(xlo) $(xhi) $(ylo) $(yhi)
 fix trk_dims_rg all print ${stress_freq} "$(step) $(v_gel_lx_rg) $(v_gel_ly_rg) $(v_gel_lz_rg)" &
     file output_files/volume_data/gel_dimensions_rg_${dataname}_${interaction}_${nsteps}.dat screen no
 # gyration-tensor components for the Rg-based shear strain (2026-10-03): a simple shear x -> x + gamma*z changes
-# Rg_xz by gamma*Rg_zz^2, so gamma_rg = (Rg_xz - <Rg_xz>_ref)/Rg_zz^2 -- the shear analogue of the compression
+# Rg_xz by gamma*Rg_zz^2, so gamma_rg = (Rg_xz - <Rg_xz>_ref)/Rg_zz^2 -- the shear analog of the compression
 # decks' Rg strain; the notebooks form it (G_STRAIN fallback after the displacement-profile slope).
 fix trk_rg all print ${stress_freq} "$(step) $(c_rg_tensor[3]) $(c_rg_tensor[5])" &
     title "# step Rg_zz^2 Rg_xz   (polymer gyration tensor, unwrapped coordinates)" &
@@ -554,7 +554,7 @@ fix trk_plates all print ${stress_freq} "$(step) $(c_plate_t_com[3]) $(c_plate_b
 #   law -- was tried and rejected 2026-09-22: the 1.5-sigma plate lattice is a
 #   ~0.7 kT sieve for solvent, so a force-driven plate sinks through the fluid.)
 # Phase 1b -- NVT (nsteps_equil steps): box fixed, plates frozen; the gel
-#   thermalises before any shear.
+#   thermalizes before any shear.
 
 reset_timestep 0
 timestep ${timestep_prod}
@@ -584,7 +584,7 @@ unfix freeze_plates_min
 
 # Thermal start (2026-09-22): the input file has no Velocities section, and the
 # Nose-Hoover thermostat below can only RESCALE velocities -- from v = 0 it cannot
-# heat the minimised gel, its friction variable winds up and then overshoots (T
+# heat the minimized gel, its friction variable winds up and then overshoots (T
 # creeping at 0.03-0.5 through Phase 1, then a spike: FENE bonds > R0, lost atoms,
 # crash).  Give the mobile atoms Maxwell-Boltzmann velocities at T = 1 instead, as
 # every equilibrated start should have; the plates stay at rest.
@@ -627,20 +627,20 @@ print ">>> Post-NVT: T=$(c_mobile_temp)  press=$(press)  box=$(lx) x $(ly) x $(l
 
 label label_after_equil
 
-# run 0 initialises every compute so the $(...) snapshots below are valid
+# run 0 initializes every compute so the $(...) snapshots below are valid
 # (required for cont=1, which jumps here and skipped the equilibration runs).
 run 0
 
 
 # ==========================================================================
-#            GEL / PLATE CHARACTERISATION (post-equilibration; also under cont=1)
+#            GEL / PLATE CHARACTERIZATION (post-equilibration; also under cont=1)
 # ==========================================================================
 # The plate separation (strain denominator) and the strain references are read
 # from the equilibrated configuration and FROZEN to numbers ($(...) forces
 # immediate evaluation, exactly as the compression deck records L0).  The gap
 # direction x does not change during a z-shear, so everything here is defined
 # ONCE and reused for every level.
-run 0   # initialise the plate COM computes (defined in the PLATES section) before snapshotting
+run 0   # initialize the plate COM computes (defined in the PLATES section) before snapshotting
 
 variable z_plate_t      equal $(c_plate_t_com[3])
 variable z_plate_b      equal $(c_plate_b_com[3])
@@ -684,7 +684,7 @@ group poly_bot_s intersect backbone all_track_bot
 compute xcm_top poly_top_s com
 compute xcm_bot poly_bot_s com
 
-run 0   # initialise the new COM computes before snapshotting xcm_sep_0
+run 0   # initialize the new COM computes before snapshotting xcm_sep_0
 
 variable xcm_sep_0       equal $(c_xcm_top[1] - c_xcm_bot[1])
 variable gel_strain_surf equal (c_xcm_top[1] - c_xcm_bot[1] - v_xcm_sep_0) / v_plate_sep
@@ -704,7 +704,7 @@ print ">>> vshear = ${vshear} sigma/tau  (constant plate speed; halt fires at ea
 # Atoms within plate_excl of either PLATE PLANE are harmonic-bonded to the plate
 # (or lie outside it) and carry artefactual constraint stresses; the BOX-INTEGRATED
 # tensors and the fine stress series therefore sum over the BULK region only,
-# normalised by lx*ly*bulk_lz (lx, ly are fixed after Phase 1a).  The groups are
+# normalized by lx*ly*bulk_lz (lx, ly are fixed after Phase 1a).  The groups are
 # DYNAMIC (2026-09-25; re-evaluated every 50 steps = series_nevery): a static
 # snapshot let solvent that diffused through the sieve-like plates into the film
 # behind them keep counting, and film solvent that came in go uncounted.  The

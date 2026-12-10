@@ -98,7 +98,7 @@ def solve(D, L, n, steps, mode, drive, dt=0.5):
 
 def eulerian_bins(zc, z_face, Z, u, shift=0.0):
     """What fix ave/chunk writes for one configuration: the displacement `u + shift` of the
-    material points Z, read at the bin centres zc of their CURRENT position z_face + Z + u + shift.
+    material points Z, read at the bin centers zc of their CURRENT position z_face + Z + u + shift.
     Returns (uz[bin], populated[bin])."""
     z_now = z_face + Z + u + shift
     inside = (zc > z_now[0]) & (zc < z_now[-1])

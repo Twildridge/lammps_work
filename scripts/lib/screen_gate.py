@@ -80,9 +80,9 @@ def check_run(run_dir, msgs):
         return ok, info
     # 2-4 through the analysis module (raises on missing files)
     try:
-        res = si.analyse(run_dir, log=lambda *_: None)
+        res = si.analyze(run_dir, log=lambda *_: None)
     except Exception as exc:                                    # noqa: BLE001
-        bad("screen_isotropy.analyse raised %r" % (exc,))
+        bad("screen_isotropy.analyze raised %r" % (exc,))
         return ok, info
     st = res["stages"]
     missing = [s for s in STAGES if s not in st]

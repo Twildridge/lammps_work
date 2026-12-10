@@ -124,7 +124,7 @@ class Config(uni.Config):
     """Every knob of the bulk analysis.  Inherits uniaxial.Config (same names, same meaning:
     plateau_frac, wall_margin, res_wall_margin, RELAX_SYS, SS_FIT_NPTS, DC_*, ...); COMP_LEVELS
     holds the cumulative VOLUMETRIC strain targets as strings, = STRAIN_TARGETS in the .batch."""
-    AXES: tuple = ('z', 'x', 'y')         # profile axes analysed; the first is the one the profile figures draw by default
+    AXES: tuple = ('z', 'x', 'y')         # profile axes analyzed; the first is the one the profile figures draw by default
     contact_gap: float = 1.12             # isotropic_compression.lmp contact_gap: seated plate plane to the gel face.  Runs since
                                           # 2026-11-24 write it into plate_position_ref (SEAT_GAP_RG, 2.5 with seat_mode rg) and
                                           # load_reference takes it from there; this value serves the older runs (1.12)
@@ -176,7 +176,7 @@ class Config(uni.Config):
                                           # of the series; 'ref' = the edges the level drove from; 'mean')
     HOST: str = 'expanse'                 # 'expanse' | 'pod' | 'bridges': which cluster folder RUNS_ROOT defaults to
                                           # ('pod' also makes the sync cell pull from Pod; copy Bridges output by hand)
-    PARTIAL_NORM: str = 'raw'             # the uniaxial notebooks' normalised partial-stress figures (uniaxial.Config,
+    PARTIAL_NORM: str = 'raw'             # the uniaxial notebooks' normalized partial-stress figures (uniaxial.Config,
                                           # 2026-10-06) stay off here: the six-plate cube has no feed / permeate side
                                           # and no single driving pressure
     FLIP_Z: bool = False                  # likewise their z-flip; isotropic.load_reference does not set R['flip_z'], so the
@@ -347,7 +347,7 @@ def _limits(cfg, axis, G, z_perm, z_feed):
 
 
 def _axis_geometry(cfg, axis, nbins, dens, box):
-    """bin centres and box span along one profile axis.  The bin origin is the box face
+    """bin centers and box span along one profile axis.  The bin origin is the box face
     (compute chunk/atom bin/1d ... lower); it is read from the density file's Coord1."""
     bw = cfg.binWidth
     lo = float(dens['z'][0] - 0.5 * bw) if dens is not None else 0.0
@@ -1089,7 +1089,7 @@ def _save(fig, cfg, stem, lvl=None):
 def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
     """Volumetric strain vs step: the applied plate strain (bold), the network's own Rg
     (solid) and bounding-box (dashed) volumetric strains; dotted = target, shaded = plateau
-    window.  Works for one level or a sweep (colour = level)."""
+    window.  Works for one level or a sweep (color = level)."""
     fig, ax = plt.subplots(figsize=(10, 6.5), constrained_layout=True)
     any_ = False
     for i, L in enumerate(levels):
@@ -1642,7 +1642,7 @@ def closure_table(cfg, R, levels, rec):
         slope = (d[k] - d[k - 1]) / (e[k] - e[k - 1])
         iso_v = d[k - 1] + w * (d[k] - d[k - 1])
         # chord error of the linear interpolation on a curved line: |f''| (x - a)(b - x) / 2, f'' from the change of
-        # slope to the neighbouring segments (the larger one)
+        # slope to the neighboring segments (the larger one)
         sl = np.diff(d) / np.diff(e)
         curv = max([abs(sl[m] - sl[m - 1]) / (0.5 * (e[m + 1] - e[m - 1])) for m in (k - 1, k) if 1 <= m < len(sl)] or [0.0])
         chord = 0.5 * curv * (r['eps'] - e[k - 1]) * (e[k] - r['eps'])
@@ -1873,8 +1873,8 @@ def print_summary(cfg, levels):
 #     R(t) = M(t; L_x) M(t; L_y) M(t; L_z),
 #     M(t; L) = sum_{k odd} 8/(k pi)^2 exp(-k^2 pi^2 D_m t / L^2),
 # is what the TRUE volume and the interior osmotic-pressure excess follow.  The cumulative
-# displacement along axis a relaxes towards its re-swollen plateau in cos(k pi zeta_a)
-# (odd k; u = 0 at the centre) at exp(-k^2 pi^2 D_m t / L_a^2) times the transverse factors
+# displacement along axis a relaxes toward its re-swollen plateau in cos(k pi zeta_a)
+# (odd k; u = 0 at the center) at exp(-k^2 pi^2 D_m t / L_a^2) times the transverse factors
 # M(t; L_b) M(t; L_c).  The fundamental (1,1,1) decays at tau_1 = L^2 / (3 pi^2 D_m) for a cube of
 # edge L -- three times faster than a slab of the same thickness.  The lengths are the COMPRESSED
 # Rg edges at the hold end (a plateau, where the Rg edge is exact; UNLOAD_L = 'hold'; 'ref' = the
@@ -1913,7 +1913,7 @@ def slab_remaining(t, D, L, n=40):
 
 
 def _search_D(resid_logD, bounds, xatol=1e-4):
-    """bounded scalar minimisation over log D; returns (D, at_bound)."""
+    """bounded scalar minimization over log D; returns (D, at_bound)."""
     lo, hi = np.log(bounds[0]), np.log(bounds[1])
     r = minimize_scalar(resid_logD, bounds=(lo, hi), method='bounded', options=dict(xatol=xatol))
     D = float(np.exp(r.x))
@@ -2031,7 +2031,7 @@ def fit_Dm_unload(cfg, R, L, U):
                retract_T=(tf - t0) * cfg.dt_lj, hold_T=(U['ts_end'] - tf) * cfg.dt_lj, t_start=t_start)
     # ---- the cumulative displacement profiles, referenced to the block at which the plates stopped ----
     prof, fns, ss_tot = {}, {}, 0.0
-    kk = 2.0 * np.arange(1, int(cfg.DM_N_MODES) + 1) - 1.0           # odd k: u = 0 at the centre
+    kk = 2.0 * np.arange(1, int(cfg.DM_N_MODES) + 1) - 1.0           # odd k: u = 0 at the center
     for a in [a for a in cfg.AXES if a in U['disp'] and a in L['ax']]:
         d = U['disp'][a]
         z = d['z']
@@ -2073,7 +2073,7 @@ def fit_Dm_unload(cfg, R, L, U):
             """(n_blocks, n_modes): what each mode has relaxed since the reference block, E_k(t_ref) - E_k(t)."""
             return decay(D, t=np.array([t_ref])) - decay(D)
 
-        # A free constant per block (the floating gel's COM drift) is taken out exactly by centring every block and
+        # A free constant per block (the floating gel's COM drift) is taken out exactly by centering every block and
         # every mode shape across the bins, which leaves n_modes unknowns whatever the number of blocks.
         S_ = np.cos(np.pi * zeta[:, :, None] * kk[None, None, :])     # (n_blocks, n_bins, n_modes)
         S0 = S_ - S_.mean(axis=1, keepdims=True)
@@ -2131,7 +2131,7 @@ def _dm_warning(F):
 def _dm_profile_panel(ax, Pa, a, norm, cmap, n_max=14):
     """One axis of the D_m fit on `ax`: the displacement since the plates stopped over the series length, against the
     material coordinate of the compressed gel, one curve per block (dots = data, line = the cos(k pi zeta) model, each
-    block's free constant removed), coloured by time.  At most n_max blocks, evenly spaced in log time."""
+    block's free constant removed), colored by time.  At most n_max blocks, evenly spaced in log time."""
     tf = Pa['t']
     show = np.arange(len(tf))
     if len(tf) > n_max:
@@ -2316,7 +2316,7 @@ def fig_Dm_profiles_sweep(cfg, R, levels):
 
 
 def fig_Dm_time_sweep(cfg, R, levels):
-    """The same fits against TIME, every level overlaid (colour = level), one column per profile axis: the first-mode
+    """The same fits against TIME, every level overlaid (color = level), one column per profile axis: the first-mode
     amplitude of each block's profile (dots) and the fit A_1 [E_1(t_free) - E_1(t)] (line); residuals underneath.
     A second view of the fits of fig_Dm_profiles_sweep, not a second estimate (fig_Dm_time for one level)."""
     hd = [L for L in _usable(levels) if L.get('Dm') is not None]
@@ -2407,7 +2407,7 @@ def fig_ratio(cfg, R, L):
 
 
 def fig_ratio_sweep(cfg, R, levels):
-    """Delta sigma'_ii / Delta Pi over the hold along cfg.AXES[0], every level (colour = level)."""
+    """Delta sigma'_ii / Delta Pi over the hold along cfg.AXES[0], every level (color = level)."""
     a0 = cfg.AXES[0]
     Ls = [L for L in levels if a0 in L['ax']]
     if not Ls:

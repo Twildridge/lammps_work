@@ -129,7 +129,7 @@ def panel_b(ax, rows):
         best = fastest_per_n(rows, scale)
         ax.scatter([b['natoms'] / 1e3 for b in best.values()], [b['hours_per_M'] for b in best.values()], s=60,
                    color=SERIES[i], edgecolor=SURFACE, linewidth=1.2, label=f'{scale:g}x slab', zorder=3)
-        # alternate above and below along x: neighbours in bead count sit close together
+        # alternate above and below along x: neighbors in bead count sit close together
         ordered = sorted(best.items(), key=lambda kv: kv[1]['natoms'])
         for j, (n, b) in enumerate(ordered):
             ax.annotate(f'N={n}', (b['natoms'] / 1e3, b['hours_per_M']), xytext=(0, 8 if j % 2 else -15),

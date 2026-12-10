@@ -22,7 +22,7 @@
 #      random walks between their junctions (chain_placement 'walk'), as the periodic 10-bead slabs.
 #      Random networks with longer strands (2026-11-22) also take BRIDGE (default 2) and SEED (default 11),
 #      which go into the file name (_br<BRIDGE>_s<SEED>): every face junction with BRIDGE or fewer strands
-#      gets one extra strand to a neighbour with a free site (data_file_generator.bridge_dangling: fewer
+#      gets one extra strand to a neighbor with a free site (data_file_generator.bridge_dangling: fewer
 #      dangling ends, so a thinner surface fringe, at the cost of stiffer face junctions; BRIDGE=0 = none),
 #      and SEED is the bond-switching seed (11 was the most isotropic of 7, 11, 13, 17 on the 10-cell cube).
 #      The build takes about 10 min on a free machine and far longer on a busy login node; a file built

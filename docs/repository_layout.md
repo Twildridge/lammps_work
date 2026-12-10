@@ -28,7 +28,7 @@ lammps_work/                    ← This git repository
 │   ├── git_sync.sh             ← One-command GitHub sync (MacBook + clusters) — this is what `lsync` runs
 │   ├── setup.sh                ← The one-time setup, run as `bash install.sh`: `lsync`, `lsbatch`, nbstripout, input_data everywhere; on a cluster also what the jobs need (Pod: conda env, LAMMPS build) and cluster_check.sh (2026-11-18; was install_lsync.sh + pod_setup.sh)
 │   ├── batch_prologue.sh       ← Sourced first by every .batch: git pull + re-exec, MPI env, modules
-│   ├── node_git_sync.sh        ← Serialised fast-forward git pull on the compute node (used by batch_prologue.sh)
+│   ├── node_git_sync.sh        ← Serialized fast-forward git pull on the compute node (used by batch_prologue.sh)
 │   ├── lib/site.sh             ← Site settings, one block per cluster (expanse | pod): LAMMPS binary, paths, modules, MPI environment, MPI_MAP_BY, WALL_MARGIN
 │   ├── submit.sh               ← The `lsbatch` command: submit a .batch by name from any folder with the allocation of this cluster (#SBATCH lines on Expanse, the #POD line on Pod)
 │   ├── cluster_check.sh        ← Compares lib/site.sh with the cluster it runs on; changes nothing
@@ -214,7 +214,7 @@ same guide into every run folder as `README.txt`.
 │   └── snapshot_isocomp_[ref_]<stem>[_c<strain>].data ← isotropic compression: the gel before / after the compression, for pictures (below)
 ├── output_files/     ← EVERY measured series and profile (.dat text tables; .dump for per-pair data)
 │   ├── stress_data/         ← stress profiles and series, strain logs, reservoir pressures
-│   ├── volume_data/         ← gel and box dimensions and volumes, polymer centre of mass
+│   ├── volume_data/         ← gel and box dimensions and volumes, polymer center of mass
 │   ├── piston_data/         ← piston / plate positions, velocities, forces, pressures
 │   ├── permeation_data/     ← solvent crossing the gel (flux, expelled volume)
 │   ├── displacement_data/   ← polymer displacement profiles

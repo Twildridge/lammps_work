@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# submit_benchmark.sh -- submit one tier of the allocation benchmark (2026-11-05), modelled on
+# submit_benchmark.sh -- submit one tier of the allocation benchmark (2026-11-05), modeled on
 # ../chain_length_testing/submit_chain_length_sweep.sh.  Run from the login node of Expanse or Pod:
 #
 #     bash submit_benchmark.sh <tier> --dry-run     # list the runs and the SU estimate; submits nothing

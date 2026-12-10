@@ -16,7 +16,7 @@ Three networks, chosen by `network` in build():
     'rot45'        (2026-11-07) the same lattice turned 45 degrees about y (box x = crystal
                    [101], z = [-101], y = [010]), as the isolated rot45 gel of
                    data_file_generator.py.  The rotated lattice is periodic in the box frame
-                   with the body-centred-tetragonal cell a/sqrt2 x a x a/sqrt2, so the slab
+                   with the body-centered-tetragonal cell a/sqrt2 x a x a/sqrt2, so the slab
                    tiles the x/y box when units_x counts BCT cells (a/sqrt2 = 3.73 sigma at
                    a = 5.28) and units_y cubic cells (a); units_z counts BCT cells too.  The
                    standard gel since 2026-11-07 (the compression side measures (C11 - C12)/2
@@ -123,7 +123,7 @@ def generate_gel_slab_periodic(beads_per_chain=5, units_x=9, units_y=9, units_z=
     z_clearance = 0
     # pre_swell (<1) starts the network pre-deswollen near its equilibrium size,
     # shrinking the slow collective-contraction distance. box_x=units*a so tiling
-    # stays seamless under PBC. 1.0 = original behaviour.
+    # stays seamless under PBC. 1.0 = original behavior.
     a = chain_length * pre_swell  # FCC/diamond lattice constant
 
     # rot45_y: BCT cell a/sqrt2 along x and z (see the docstring); the aligned lattice counts cubic cells
@@ -219,7 +219,7 @@ def generate_gel_slab_periodic(beads_per_chain=5, units_x=9, units_y=9, units_z=
     cl_pos = np.array([particles[i - 1]['pos'] for i in cl_ids])
     log(f"  Crosslinks placed: {len(cl_ids)}; finding periodic bonds...")
 
-    # periodic cell counts in x,y (>=3 so the 27-neighbour stencil is valid under wrap)
+    # periodic cell counts in x,y (>=3 so the 27-neighbor stencil is valid under wrap)
     ncx = max(3, int(np.floor(box_x / r)))
     ncy = max(3, int(np.floor(box_y / r)))
     csx, csy = box_x / ncx, box_y / ncy
@@ -256,7 +256,7 @@ def generate_gel_slab_periodic(beads_per_chain=5, units_x=9, units_y=9, units_z=
         # Random f = 4 network (2026-11-02): re-wire the lattice strands by bond switching
         # (functionality and strand count kept), relax the junctions with minimum-image
         # distances across x/y and the z faces tethered, write the moved junction positions
-        # back (x, y wrapped into the box) and rebuild the neighbour lists in the same
+        # back (x, y wrapped into the box) and rebuild the neighbor lists in the same
         # ascending-id form the chain builder reads.
         id_to_idx = {cid: k for k, cid in enumerate(cl_ids)}
         edges0 = np.array([(id_to_idx[a], id_to_idx[b]) for a in neighbors for b in neighbors[a]], dtype=np.int64)
@@ -423,7 +423,7 @@ NETWORKS = {
     'tetrahedral': dict(bond_switch=0.0),
     # the lattice rotated 45 degrees about y (2026-11-07): units_x / units_z count BCT cells of a/sqrt2
     'rot45':       dict(bond_switch=0.0, rot45_y=True),
-    # the lattice slab randomised by bond switching (3 accepted switches per strand, seed 7,
+    # the lattice slab randomized by bond switching (3 accepted switches per strand, seed 7,
     # the isolated 'random' gel's recipe)
     # 2026-11-03: switch_options = RANDOM_RELAX (strand rest length 1.4 r0, junction repulsion
     # to 1.3 r0 at weight 3) keeps the junction density uniform; the old relaxation

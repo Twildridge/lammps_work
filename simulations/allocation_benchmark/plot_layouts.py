@@ -5,7 +5,7 @@ of one slab family, plus a ranked table and the #SBATCH lines to copy (2026-11-0
     python plot_layouts.py results.csv [--network rot45] [--out layouts_rot45.png]
 
 For each N (one row of the figure): steps/s and SU per 1 M steps of every timed layout, bars
-coloured by node count.  Only valid runs (collect_results.py) are used, repeats reduced to their
+colored by node count.  Only valid runs (collect_results.py) are used, repeats reduced to their
 median.  The text report ranks the layouts, gives the gain over the production baseline
 (4 nodes x all cores x 1, --map-by node, cutoff 5.0, or the 1-node run when the baseline is
 absent) and the wall hours and SUs of the full production budget (PRODUCTION_STEPS).
@@ -24,7 +24,7 @@ import numpy as np  # noqa: E402
 from collect_results import PRODUCTION_STEPS  # noqa: E402
 from plot_results import SERIES, SURFACE, INK, INK2, style  # noqa: E402
 
-NODE_ORDER = (1, 2, 3, 4, 6, 8, 16)    # fixed colour per node count, never cycled
+NODE_ORDER = (1, 2, 3, 4, 6, 8, 16)    # fixed color per node count, never cycled
 
 
 def load(path, network, cluster=None):
