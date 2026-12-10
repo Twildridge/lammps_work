@@ -33,8 +33,10 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 # The feed reservoir has to last through 2v and 2d (the deck halts cleanly at 2 sigma); the plan below
 # checks it and shortens the two stages when it would not. The deck has no wall_timeout.
 #
-# DATANAME comes from the environment (default: the 5-bead rot45 standard gel, the same
-# _two_pist_pm40 file the compression deck reads).
+# DATANAME comes from the environment. Default since 2026-12-09: the wide random 10-bead gel
+# (final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40), so a
+# plain `sbatch uniaxial_permeation_single.batch` runs it. Before that the default was the 5-bead rot45
+# standard gel (STANDARD below).
 #
 # The drive is planned from the compression run of the SAME data file (scripts/lib/perm_plan.py):
 # uniaxial_compression_single.ipynb writes compression_records/<DATANAME>.json (M, unload D_c, feed
@@ -42,7 +44,8 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 #     DP_PISTON = 0.24 M (eps_F = dP/(2M) = 0.12),  NSTEPS = 4.1 tau_1,  tau_1 = L0^2/(pi^2 D_c),
 #     VCTRL_STEPS = FROZEN_STEPS = 4 M, cut when the feed reservoir would not last.
 # So: run the compression notebook, lsync, then
-#     DATANAME=<stem> sbatch uniaxial_permeation_single.batch
+#     sbatch uniaxial_permeation_single.batch                    (the default gel)
+#     DATANAME=<stem> sbatch uniaxial_permeation_single.batch    (another gel)
 # `python3 scripts/lib/perm_plan.py <stem>` prints the same plan without submitting. A value set in
 # the environment (DP_PISTON, NSTEPS_OVERRIDE, VCTRL_STEPS, FROZEN_STEPS) wins over the plan. A data
 # file with no record is refused unless DP_PISTON and NSTEPS_OVERRIDE are both given; the standard
@@ -57,7 +60,8 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 
 FOLDER=uniaxial_permeation
 STANDARD=final_config_slab_support_periodic_5beads_tall_rho04_rot45_1.0_1.0_20000000_two_pist_pm40
-DATANAME="${DATANAME:-$STANDARD}"
+DEFAULT=final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40
+DATANAME="${DATANAME:-$DEFAULT}"
 INTERACTION=1.0_1.0
 export FROZEN_AT="${FROZEN_AT:-end}"
 
