@@ -162,6 +162,7 @@ def load_deck(cfg, verbose=True):
         uni.add_perm_displacement(cfg, R, P, verbose=verbose)
         uni.add_perm_vctrl(cfg, R, P, verbose=verbose)        # kappa_v (velocity-controlled stage), None without _v files
         uni.add_perm_frozen(cfg, R, P, verbose=verbose)       # kappa_f (frozen network), None without _f files
+        uni.add_perm_chempot(cfg, R, P, verbose=verbose)      # P['mu']: solvent chemical potential + pore pressure, None without mu_profile tables
         uni.perm_reconcile(cfg, R, P, verbose=False)          # P['recon']: D_c, M and every kappa with its interval (estimates)
         return dict(kind='permeation', cfg=cfg, R=R, P=P)
     levels = [L for L in (uni.load_level(cfg, R, lvl, verbose=verbose) for lvl in cfg.COMP_LEVELS) if L is not None]

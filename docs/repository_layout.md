@@ -62,6 +62,7 @@ lammps_work/                    ← This git repository
 │   │   ├── isotropic.py                          ← all bulk-modulus analysis code (on top of uniaxial.py)
 │   │   ├── volfrac.py                       ← Voronoi volume fraction + λ calibration (shared with calibration_analysis.ipynb)
 │   │   ├── psd.py                           ← geometric porosity + pore-size distribution (2026-09-24)
+│   │   ├── chempot.py                       ← solvent chemical potential profile: Widom reduction of the mu_traj dumps + μ_s → pore pressure (2026-12-09)
 │   │   │   # data-file converters / CLI tools (imported by the converter notebooks, or run as `python scripts/lib/<tool>.py`)
 │   │   ├── slab_two_pistons_periodic.py              ← CONVERTER: equilibrated periodic slab → two-piston (feed/permeate) data file
 │   │   ├── add_more_plates_to_gel.py        ← CONVERTER (2026-09-29, layouts 2026-10-14): isolated gel → plates by layout + two wet pistons (isotropic_compression / simple_shear inputs); imports slab_two_pistons_periodic
@@ -218,7 +219,7 @@ same guide into every run folder as `README.txt`.
 │   ├── permeation_data/     ← solvent crossing the gel (flux, expelled volume)
 │   ├── displacement_data/   ← polymer displacement profiles
 │   ├── pair_data/           ← per-pair and per-bond dumps (pore and bond analysis)
-│   └── chemical_potential/  ← solvent density profiles
+│   └── chemical_potential/  ← solvent density profiles; mu_profile_* (solvent chemical potential tables) and mu_planes_* (permeation, 2026-12-09)
 ├── output_plots/     ← EVERY figure made from this run (.png)
 │   ├── <stem>_<figure>.png  ← the results figures of postprocess.sh
 │   └── convergence_plots/   ← run-health figures: T, P and volume convergence, diagnostics

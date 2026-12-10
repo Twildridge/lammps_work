@@ -447,6 +447,23 @@ class Config:
                                           # has the same quantity recorded over the unload draws it as a '(b)' companion
                                           # (strain, total / partial / network sigma_zz, load piston, wet pistons, solvent
                                           # expelled / absorbed).  load_level builds L['U'] (load_unload_state).
+    # ---- solvent chemical potential (2026-12-09; deck -var chempot 1, lib/chempot.py) ----
+    MU_ENABLE: bool = True                # read the run's mu_profile tables (Widom insertion sums per z-bin and frame, reduced on the
+                                          # cluster by postprocess.sh) -> P['mu'] (add_perm_chempot): mu_s(z) - mu_s(feed) and the pore
+                                          # pressure it corresponds to.  Runs without the tables are skipped with one line
+    MU_STAGES: tuple = ('ref', 'drive', 'v', 'f')   # stages read and drawn: zero-flux reference | steady drive | velocity-controlled | frozen
+    MU_WINDOW_FRAC: float = 0.4           # drive: trailing fraction of the drive that is averaged.  The deck dumps exactly that window (the
+                                          # last vavg_run steps), so this only matters for a table made from a whole-drive trajectory
+    MU_N_BLOCKS: int = 10                 # consecutive blocks of frames behind the intervals (at least 3 frames per block)
+    MU_MIN_COVER: float = 0.5             # a bin is drawn when it was sampled for at least this fraction of (bin volume x frames): drops
+                                          # the bins a moving piston swept and the one cut by the piston's excluded slab
+    MU_RES_MARGIN: float = 3.0            # sigma: the reservoir bins behind mu_feed and mu_perm stay this far from the outermost polymer
+    MU_VBAR: str = 'pure'                 # molar volume that turns mu_s into a pressure: 'pure' = the pure solvent's v_0(P) from the
+                                          # calibration sweep, integrated over P -- the pore pressure proper, the pressure of the reservoir
+                                          # that would be in equilibrium with the point; it returns the reservoir pressures exactly.
+                                          # 'gel' = dP = d(mu)/vbar_s with the in-gel partial molar volume vbar_s(x_s, P) of the same sweep
+                                          # inside the gel (4 % smaller at P 1.5, extrapolated in composition beyond the sweep): the
+                                          # mixture-pressure change at fixed composition, which overshoots the permeate pressure
     # ---- clusters (sync) -------------------------------------------------
     CLUSTER: str = 'auto'                 # where the sync cell looks for the run: 'expanse' | 'pod' | 'auto' (the cluster this
                                           # run was last pulled from, else Expanse, then Pod for whatever is still missing;
@@ -468,6 +485,7 @@ class Config:
     def __post_init__(self):
         assert self.mode in ('compression', 'permeation'), "mode must be 'compression' or 'permeation'"
         assert self.PARTIAL_NORM in ('raw', 'share'), "PARTIAL_NORM must be 'raw' or 'share'"
+        assert self.MU_VBAR in ('pure', 'gel'), "MU_VBAR must be 'pure' or 'gel'"
         if self.mode == 'compression':
             assert self.COMP_LEVELS, 'COMP_LEVELS is empty -- list at least one level, e.g. ["0.10"]'
         self.COMP_LEVELS = [str(l) for l in self.COMP_LEVELS]
@@ -2891,6 +2909,11 @@ _PERM_UNLOAD_DAT = ('disp_z_polymer', 'gel_dimensions_bb', 'gel_dimensions_rg', 
                     'sigmayy_solvent', 'solvent_density_z')
 
 
+# solvent chemical potential tables (deck -var chempot 1, 2026-12-09): optional, one per recorded stage
+def _perm_mu_paths(cfg):
+    return {'ref': cfg.path('mu_profile_ref'), 'drive': cfg.path('mu_profile'), 'v': cfg.vpath('mu_profile'), 'f': cfg.fpath('mu_profile')}
+
+
 def _present(p):
     """a Path exists, or (pattern with '*' standing in for an unresolved <steps> tag)
     a file whose tag is all digits matches it -- so a permeation pattern never
@@ -2913,6 +2936,7 @@ def sync_files(cfg, levels=None):
         data += [cfg.upath(n, '') for n in _PERM_UNLOAD_DAT]     # the unload's _u files (optional: older runs have none)
         data += [cfg.fpath(n) for n in _PERM_FROZEN_DAT]          # the frozen network's _f files (optional)
         data += [cfg.vpath(n) for n in _PERM_VCTRL_DAT]           # the velocity-controlled stage's _v files (optional)
+        data += list(_perm_mu_paths(cfg).values())                # the chemical potential tables (optional: runs since 2026-12-09)
         traj += [cfg.traj('traj_stress')]
         req += [cfg.path(n) for n in _PERM_REQUIRED]
         return data, traj, req
@@ -2940,6 +2964,7 @@ def sync_from_expanse(cfg, levels=None, force=False):
         optional |= {cfg.upath(n, '').name for n in _PERM_UNLOAD_DAT}
         optional |= {cfg.fpath(n).name for n in _PERM_FROZEN_DAT}
         optional |= {cfg.vpath(n).name for n in _PERM_VCTRL_DAT}
+        optional |= {f.name for f in _perm_mu_paths(cfg).values()}
     sync_pull(cfg, data_files, traj_files, required, optional, force,
               refresh=lambda: sync_files(cfg, levels))
 
@@ -9568,3 +9593,282 @@ def print_perm_summary(cfg, R, P):
               f"mean pore diameter {fmt_mu(S['d_mean'][0][P['interior']])} sigma")
     elif 'Q_N' not in F:
         print('  no steady flux (permeation / permeate_count files missing or too short)')
+
+
+# ---------------------------------------------------------------------------
+#  permeation mode: solvent chemical potential and pore pressure (2026-12-09; lib/chempot.py)
+# ---------------------------------------------------------------------------
+MU_STAGE_STYLE = {'ref': dict(color='0.40', label='zero-flux reference'),
+                  'drive': dict(color=WONG['blue'], label=r'drive, constant $\Delta P$'),
+                  'v': dict(color=WONG['green'], label='velocity-controlled'),
+                  'f': dict(color=WONG['vermillion'], label='frozen network')}
+MU_RESERVOIR_SHADE = dict(color='#56B4E9', alpha=0.10, lw=0, zorder=0)      # as lib/manuscript.py RESERVOIR_SHADE
+
+
+def _mu_stage_pressures(cfg, R, P, key, steps):
+    """(P_feed, P_perm) measured on the wet pistons, means over the step span of the stage's frames (the reference:
+    the block means of its window, R['P_ref_feed'] / R['P_ref_perm']); the applied P_BARO where there is no table."""
+    if key == 'ref' and np.isfinite(R.get('P_ref_feed', np.nan)) and np.isfinite(R.get('P_ref_perm', np.nan)):
+        return float(R['P_ref_feed']), float(R['P_ref_perm']), 'measured'
+    src = {'drive': P.get('flux'), 'v': P.get('vctrl'), 'f': P.get('frozen')}.get(key)
+    if src is None or src.get('P_feed_meas') is None or src.get('P_perm_meas') is None:
+        return float(cfg.P_BARO), float(cfg.P_BARO), 'applied'
+    st = np.asarray(src['step'], float)
+    w = (st >= steps[0]) & (st <= steps[1])
+    if w.sum() < 2:
+        w = st >= st[-1] - (steps[1] - steps[0])
+    return float(np.mean(src['P_feed_meas'][w])), float(np.mean(src['P_perm_meas'][w])), 'measured'
+
+
+def add_perm_chempot(cfg, R, P, verbose=True):
+    """P['mu'] (2026-12-09): the solvent chemical potential profile of every recorded stage and the pore pressure it
+    corresponds to.  Reads the run's mu_profile tables (lib/chempot.py reduce: per z-bin and frame, the sampled
+    volume, the solvent count and the sum of exp(-dU/kT) over uniformly placed test beads).
+
+    mu_s(z)/kT = ln rho_s(z) - ln<exp(-dU/kT)>_z, sums pooled over the stage's frames; reported as mu_s - <mu_s> of
+    the feed reservoir, with the interval from MU_N_BLOCKS blocks of frames.  Nothing is fitted or smoothed, and the
+    reservoirs are not forced: two parameter-free checks are printed per stage,
+      * zero-flux reference: the profile must be flat, feed - permeate = 0;
+      * under flow: mu_feed - mu_perm must equal the pure solvent's integral of v_0 dP between the two measured
+        piston pressures (v_0(P) from the calibration sweep).
+    Pore pressure (cfg.MU_VBAR): the P that solves integral_{P_feed}^{P} v_0 dP' = mu_s - mu_feed.
+
+    P['mu'] = dict(stages={key: profile + P_feed, P_perm, drop_expected, p (pore pressure), p_lo, p_hi, p_perm_res},
+                   frame=key of the stage whose pistons frame the figures, solvent=chempot.PureSolvent | None),
+    or None when the run has no table (decks before 2026-12-09, or CHEMPOT=0)."""
+    import chempot
+    say = print if verbose else (lambda *a, **k: None)
+    P['mu'] = None
+    if not getattr(cfg, 'MU_ENABLE', True):
+        return P
+    paths = _perm_mu_paths(cfg)
+    tabs = {k: chempot.load_profile(paths[k]) for k in cfg.MU_STAGES if k in paths and '*' not in paths[k].name}
+    tabs = {k: D for k, D in tabs.items() if D is not None}
+    if not tabs:
+        say('chemical potential: no mu_profile table for this run (deck -var chempot 1, runs since 2026-12-09; '
+            'scripts/postprocess.sh makes them) -> skipped')
+        return P
+    _load_calib(R)
+    S = chempot.PureSolvent(R['CALIB']) if R.get('CALIB') is not None else None
+    stages = {}
+    t0, t1 = float(P['evol_from']), float(np.asarray(P['ts'])[-1])
+    f_end = int(getattr(cfg, 'PERM_FROZEN_END', 0) or 0)
+    for key, D in tabs.items():
+        fr = np.ones(len(D['steps']), bool)
+        if key == 'drive':
+            fr = D['steps'] >= min(t1 - cfg.MU_WINDOW_FRAC * (t1 - t0), D['steps'][-1])
+        elif key == 'f' and f_end:
+            fr = D['steps'] <= f_end
+        pr = chempot.profile(D, fr, n_blocks=cfg.MU_N_BLOCKS, min_cover=cfg.MU_MIN_COVER, res_margin=cfg.MU_RES_MARGIN, ci=cfg.ci_level)
+        if pr is None or not pr['feed'].any():
+            say(f'chemical potential, {key}: no usable feed-reservoir bin in {paths[key].name} -> stage skipped')
+            continue
+        kT = float(D['meta'].get('temp', 1.0))
+        pr['kT'] = kT
+        pr['P_feed'], pr['P_perm'], pr['P_src'] = _mu_stage_pressures(cfg, R, P, key, pr['steps'])
+        if S is not None:
+            v_of = S
+            pr['drop_expected'] = float(S.dmu(pr['P_feed'], pr['P_perm']) / kT)
+            if cfg.MU_VBAR == 'gel':
+                in_gel = pr['rho_p'] > 0.02 * np.nanmax(pr['rho_p'])
+                conv = lambda d, pr=pr, in_gel=in_gel: S.p_gel(pr['zc'], d, pr['x_s'], in_gel, pr['P_feed'], kT)
+            else:
+                conv = lambda d, pr=pr: S.p_from_mu(np.asarray(d) * kT, pr['P_feed'])
+        else:                                            # no calibration artifact: the feed reservoir's own 1/rho, constant
+            v_feed = 1.0 / pr['rho_feed']
+            pr['drop_expected'] = float((pr['P_feed'] - pr['P_perm']) * v_feed / kT)
+            conv = lambda d, pr=pr, v=v_feed: pr['P_feed'] + np.asarray(d) * kT / v
+        pr['p'], pr['p_lo'], pr['p_hi'] = conv(pr['dmu']), conv(pr['lo']), conv(pr['hi'])
+        pr['p_perm_res'] = float(np.nanmean(pr['p'][pr['perm']])) if pr['perm'].any() else np.nan
+        stages[key] = pr
+    if not stages:
+        return P
+    frame = 'drive' if 'drive' in stages else next(k for k in ('v', 'f', 'ref') if k in stages)
+    P['mu'] = dict(stages=stages, frame=frame, solvent=S, vbar=cfg.MU_VBAR if S is not None else 'feed density')
+    say(f"SOLVENT CHEMICAL POTENTIAL (lib/chempot.py; kT units, relative to each stage's feed reservoir; "
+        f"pressure from mu_s with {'v_0(P) of the pure solvent' if P['mu']['vbar'] == 'pure' else P['mu']['vbar']})")
+    for key, pr in stages.items():
+        hw = float(np.nanmedian(pr['hi'] - pr['dmu'])) if pr['n_blocks'] else np.nan
+        say(f"  {MU_STAGE_STYLE[key]['label'].replace('$', '').replace(chr(92) + 'Delta ', 'd'):26s} {pr['n_frames']:4d} frames, steps {int(pr['steps'][0])}-{int(pr['steps'][1])}; "
+            f"median half-width per {pr['bin']:g} sigma bin {hw:.4f}; reservoir bins feed {int(pr['feed'].sum())}, permeate {int(pr['perm'].sum())}")
+        say(f"      mu_feed - mu_perm = {pr['drop']:.4f} [{pr['drop_lo']:.4f}, {pr['drop_hi']:.4f}]   expected from the piston pressures "
+            f"({pr['P_src']} P_feed {pr['P_feed']:.4f}, P_perm {pr['P_perm']:.4f}): {pr['drop_expected']:.4f}"
+            + ('' if not np.isfinite(pr['drop_lo']) else ('   CONSISTENT' if pr['drop_lo'] <= pr['drop_expected'] <= pr['drop_hi'] else '   OUTSIDE the interval')))
+        if S is not None:
+            say(f"      reservoir solvent density: feed {pr['rho_feed']:.4f} (1/v_0(P_feed) = {1 / float(S.v(pr['P_feed'])):.4f}), "
+                f"permeate {pr['rho_perm']:.4f} ({1 / float(S.v(pr['P_perm'])):.4f});  pore pressure in the permeate reservoir "
+                f"{pr['p_perm_res']:.4f} against P_perm {pr['P_perm']:.4f}")
+    return P
+
+
+def _mu_cell_frame(ax, R, P, pr, fs_region=19, fs_plate=15):
+    """The permeation cell behind a profile, as lib/manuscript.py draws it (feed on the left under FLIP_Z): gel grey,
+    reservoirs blue, pistons dotted at their mean plane over the stage `pr` (a faint band over their travel), support
+    solid, and the slab that is NOT sampled next to each piston hatched: from the piston plane to the edge of the
+    outermost bin that is drawn (r_c from the plane, plus what the piston swept during the window).
+    -> (x limits, legend handle of the hatching)."""
+    from matplotlib.patches import Patch
+    xb = {nm: float(zn(R, z)) for nm, z in (('feed', pr['z_feed'][1]), ('supp', R['z_support']), ('perm', pr['z_perm'][1]))}
+    x_gel = sorted(float(zn(R, z)) for z in (P['z_mem_lo'], P['z_mem_hi']))
+    left_is_feed = xb['feed'] < xb['perm']
+    g_feed, g_perm = (x_gel[0], x_gel[1]) if left_is_feed else (x_gel[1], x_gel[0])
+    ax.axvspan(*x_gel, **GEL_SHADE)
+    ax.axvspan(*sorted((xb['feed'], g_feed)), **MU_RESERVOIR_SHADE)
+    ax.axvspan(*sorted((g_perm, xb['perm'])), **MU_RESERVOIR_SHADE)
+    zok = pr['zc'][pr['ok']]
+    z_edge = {'hi': zok.max() + 0.5 * pr['bin'], 'lo': zok.min() - 0.5 * pr['bin']}
+    feed_hi = pr['z_feed'][1] > pr['z_perm'][1]
+    for nm, zp, side in (('feed', pr['z_feed'], 'hi' if feed_hi else 'lo'), ('perm', pr['z_perm'], 'lo' if feed_hi else 'hi')):
+        ax.axvspan(*sorted((float(zn(R, zp[0])), float(zn(R, zp[2])))), color='0.15', alpha=0.10, lw=0, zorder=1)      # piston travel
+        ax.axvspan(*sorted((xb[nm], float(zn(R, z_edge[side])))), facecolor='none', edgecolor='0.45', hatch='////', lw=0, zorder=2)
+    for nm, ls in (('feed', ':'), ('perm', ':'), ('supp', '-')):
+        ax.axvline(xb[nm], color='0.15', ls=ls, lw=1.6, zorder=4)
+    pad = 0.02
+    lo, hi = min(xb['feed'], xb['perm']) - pad, max(xb['feed'], xb['perm']) + pad
+    ax.set_xlim(lo, hi)
+    tr = ax.get_xaxis_transform()
+    for x, s_ in ((0.5 * (xb['feed'] + g_feed), 'feed\nreservoir'), (0.5 * sum(x_gel), 'gel'), (0.5 * (g_perm + xb['perm']), 'permeate\nreservoir')):
+        ax.text(x, 0.965, s_, transform=tr, ha='center', va='top', fontsize=fs_region, fontweight='bold', linespacing=1.0, zorder=9)
+    for nm, s_ in (('feed', 'feed piston'), ('supp', 'support plate'), ('perm', 'permeate piston')):
+        right = (xb[nm] > 0.5 * (lo + hi)) if nm != 'supp' else left_is_feed
+        ax.annotate(s_, (xb[nm], 0.03), xycoords=tr, xytext=(7 if right else -7, 0), textcoords='offset points', rotation=90,
+                    ha='left' if right else 'right', va='bottom', fontsize=fs_plate, color='0.15', zorder=9)
+    ax.set_xlabel(r'position across the cell,  $1-z/L_z$' if _flipped(R) else r'position across the cell,  $z/L_z$')
+    ax.grid(alpha=0.3)
+    swept = max(pr['z_feed'][2] - pr['z_feed'][0], pr['z_perm'][2] - pr['z_perm'][0])
+    return (lo, hi), Patch(facecolor='none', edgecolor='0.45', hatch='////', lw=0,
+                           label=rf"not sampled: within $r_c={pr['rc']:.2f}\,\sigma$ of a piston plane"
+                                 + (rf", or swept by it (travel $\leq{swept:.1f}\,\sigma$)" if swept > 0.5 * pr['bin'] else ''))
+
+
+def _mu_room(ax, curves, top=0.45, bottom=0.30):
+    """y range from the curves themselves (not their bands, which are wide on a run with few frames), with head room
+    for the region labels and foot room for the plate labels."""
+    v = np.concatenate([np.asarray(c, float)[np.isfinite(c)] for c in curves] + [np.array([0.0])])
+    y0, y1 = float(v.min()), float(v.max())
+    d = max(y1 - y0, 1e-6)
+    ax.set_ylim(y0 - bottom * d, y1 + top * d)
+
+
+def fig_perm_chempot(cfg, R, P, stages=None, parts='drive'):
+    """Solvent chemical potential across the permeation cell, mu_s(z) - mu_s(feed) in kT, one curve per recorded stage
+    with the band of its interval (blocks of frames, cfg.MU_N_BLOCKS).  The dashed stub in the permeate reservoir is
+    what each stage's two measured piston pressures predict, -integral of v_0 dP: the curve has to end on it, and the
+    zero-flux reference has to stay on 0.  The cell is drawn for the pistons of the drive (P['mu']['frame']).
+    Second figure (parts = a stage key, None = off): the two parts of that stage's mu_s, the ideal ln rho_s and the
+    excess mu_ex = -ln<exp(-dU/kT)>, each relative to its feed-reservoir value.  They jump by equal and opposite
+    amounts at the gel faces; only their sum, the black curve, is the chemical potential."""
+    M = P.get('mu')
+    if M is None:
+        print('chemical potential figure skipped (no mu_profile table: add_perm_chempot)')
+        return None
+    from matplotlib.lines import Line2D
+    keys = [k for k in (stages or cfg.MU_STAGES) if k in M['stages']]
+    fr = M['stages'][M['frame']]
+    fig, ax = plt.subplots(figsize=(13.0, 7.2), constrained_layout=True)
+    (xlo, xhi), hatch = _mu_cell_frame(ax, R, P, fr)
+    ax.axhline(0.0, color='k', lw=0.8, alpha=0.5, zorder=1)
+    handles = []
+    for key in keys:
+        pr, st = M['stages'][key], MU_STAGE_STYLE[key]
+        x = zn(R, pr['zc'])
+        ax.fill_between(x, pr['lo'], pr['hi'], color=st['color'], alpha=0.22, lw=0, zorder=5)
+        ax.plot(x, pr['dmu'], '-', color=st['color'], lw=2.4, zorder=6)
+        lab = st['label'] + rf":  $\Delta\mu_s={pr['drop']:.3f}$"
+        if np.isfinite(pr.get('drop_lo', np.nan)):
+            lab += rf" [{pr['drop_lo']:.3f}, {pr['drop_hi']:.3f}]"
+        if key != 'ref' and np.isfinite(pr.get('drop_expected', np.nan)):
+            xp = sorted((float(zn(R, P['z_mem_lo'])), float(zn(R, fr['z_perm'][1]))))
+            ax.plot(xp, [-pr['drop_expected']] * 2, '--', color=st['color'], lw=2.0, zorder=7)
+            lab += rf";  pistons: {pr['drop_expected']:.3f}"
+        handles.append(Line2D([0], [0], color=st['color'], lw=2.4, label=lab))
+    handles.append(Line2D([0], [0], color='0.3', ls='--', lw=2.0, label=r'$-\int_{P_{\rm perm}}^{P_{\rm feed}} v_0\,dP/k_BT$ from the measured piston pressures'))
+    handles.append(hatch)
+    ax.set_ylabel(r'$(\mu_s-\mu_s^{\rm feed})/k_BT$')
+    _mu_room(ax, [M['stages'][k]['dmu'][(zn(R, M['stages'][k]['zc']) > xlo) & (zn(R, M['stages'][k]['zc']) < xhi)] for k in keys])
+    ax.set_title('solvent chemical potential, Widom insertion: steady windows of each stage', fontsize=20)
+    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, -0.14), ncol=1, fontsize=14, framealpha=0.95, borderaxespad=0.0)
+    fig.suptitle(f'Solvent chemical potential across the permeation cell  |  {cfg.sim_name}', fontsize=13, fontweight='bold')
+    _save(fig, cfg, 'perm_chempot')
+    if parts is None or (parts not in M['stages'] and M['frame'] not in M['stages']):
+        return fig
+    key = parts if parts in M['stages'] else M['frame']
+    pr = M['stages'][key]
+    fig2, ax = plt.subplots(figsize=(13.0, 7.2), constrained_layout=True)
+    _, hatch = _mu_cell_frame(ax, R, P, pr)
+    ax.axhline(0.0, color='k', lw=0.8, alpha=0.5, zorder=1)
+    x = zn(R, pr['zc'])
+    d_id = pr['lnrho'] - np.nanmean(pr['lnrho'][pr['feed']])
+    d_ex = pr['muex'] - np.nanmean(pr['muex'][pr['feed']])
+    ax.plot(x, d_id, '-', color=WONG['blue'], lw=2.4, zorder=5, label=r'ideal part,  $\ln\rho_s$')
+    ax.plot(x, d_ex, '-', color=WONG['vermillion'], lw=2.4, zorder=5, label=r'excess part,  $\mu_s^{ex}/k_BT=-\ln\langle e^{-\Delta U/k_BT}\rangle$')
+    ax.fill_between(x, pr['lo'], pr['hi'], color='k', alpha=0.18, lw=0, zorder=6)
+    ax.plot(x, pr['dmu'], '-', color='k', lw=2.8, zorder=7, label=r'their sum,  $\mu_s/k_BT$')
+    h, lab = ax.get_legend_handles_labels()
+    ax.set_ylabel(r'difference from the feed reservoir  ($k_BT$)')
+    _mu_room(ax, [d_id, d_ex], top=0.30, bottom=0.12)
+    ax.set_title(f"the two parts of $\\mu_s$:  {MU_STAGE_STYLE[key]['label']}  (feed reservoir: $\\rho_s={pr['rho_feed']:.3f}$, "
+                 f"$\\mu_s^{{ex}}={np.nanmean(pr['muex'][pr['feed']]):.2f}\\,k_BT$)", fontsize=18)
+    ax.legend(handles=h + [hatch], loc='upper center', bbox_to_anchor=(0.5, -0.14), ncol=2, fontsize=14, framealpha=0.95, borderaxespad=0.0)
+    fig2.suptitle(f'Ideal and excess parts of the solvent chemical potential  |  {cfg.sim_name}', fontsize=13, fontweight='bold')
+    _save(fig2, cfg, 'perm_chempot_parts')
+    return fig, fig2
+
+
+def fig_perm_pore_pressure(cfg, R, P, stages=None):
+    """Pore pressure across the permeation cell from the solvent chemical potential: at every bin the pressure of the
+    pure solvent that has the bin's mu_s, i.e. the P solving integral_{P_feed}^{P} v_0 dP' = mu_s - mu_feed with the
+    calibration sweep's v_0(P) (cfg.MU_VBAR; 'gel' draws dP = d(mu)/vbar_s with the in-gel partial molar volume
+    instead).  Only the feed value is set, to the measured feed-piston pressure; the permeate value is a result.
+
+    PARTIAL_NORM 'share': (p_pore - P_perm)/dP per stage with its own measured piston pressures, so the feed
+    reservoir reads 1 by construction and the permeate reservoir reads 0 only if mu_s and the pistons agree.  The
+    zero-flux reference has no dP of its own and is scaled by the frame stage's.  'raw': pressures in LJ units, the
+    measured piston pressures dashed."""
+    M = P.get('mu')
+    if M is None:
+        print('pore-pressure figure skipped (no mu_profile table: add_perm_chempot)')
+        return None
+    from matplotlib.lines import Line2D
+    keys = [k for k in (stages or cfg.MU_STAGES) if k in M['stages']]
+    fr = M['stages'][M['frame']]
+    share = cfg.PARTIAL_NORM == 'share' and abs(fr['P_feed'] - fr['P_perm']) > 0
+    fig, ax = plt.subplots(figsize=(13.0, 7.2), constrained_layout=True)
+    (xlo, xhi), hatch = _mu_cell_frame(ax, R, P, fr)
+    handles = []
+    if share:
+        for y in (0.0, 1.0):
+            ax.axhline(y, color='k', lw=0.8, alpha=0.5, zorder=1)
+    for key in keys:
+        pr, st = M['stages'][key], MU_STAGE_STYLE[key]
+        x = zn(R, pr['zc'])
+        dP = pr['P_feed'] - pr['P_perm']
+        if share:
+            own = key != 'ref' and abs(dP) > 0
+            p0, sc = (pr['P_perm'], dP) if own else (pr['P_feed'] - (fr['P_feed'] - fr['P_perm']), fr['P_feed'] - fr['P_perm'])
+            f = lambda p, p0=p0, sc=sc: (p - p0) / sc
+            lab = st['label'] + (rf":  $\Delta P={dP:.4f}$, permeate reservoir reads {f(pr['p_perm_res']):+.3f}" if own
+                                 else rf":  scaled by the drive's $\Delta P$, feed reservoir at 1")
+        else:
+            f = lambda p: p
+            for y in (pr['P_feed'], pr['P_perm']):
+                ax.axhline(y, color=st['color'], ls='--', lw=1.4, alpha=0.8, zorder=3)
+            lab = st['label'] + rf":  $P_{{\rm feed}}={pr['P_feed']:.4f}$, $P_{{\rm perm}}={pr['P_perm']:.4f}$, $p_{{\rm pore}}$ in the permeate reservoir {pr['p_perm_res']:.4f}"
+        ax.fill_between(x, f(pr['p_lo']), f(pr['p_hi']), color=st['color'], alpha=0.22, lw=0, zorder=5)
+        ax.plot(x, f(pr['p']), '-', color=st['color'], lw=2.4, zorder=6)
+        handles.append(Line2D([0], [0], color=st['color'], lw=2.4, label=lab))
+    if not share:
+        handles.append(Line2D([0], [0], color='0.3', ls='--', lw=1.4, label='measured piston pressures'))
+    handles.append(hatch)
+    ax.set_ylabel(r'$(p_{\rm pore}-P_{\rm perm})/\Delta P$' if share else r'pore pressure  $p_{\rm pore}$  (LJ)')
+    if share:
+        ax.set_ylim(-0.62, 1.42)
+        ax.set_yticks([0.0, 0.25, 0.5, 0.75, 1.0])
+    else:
+        _mu_room(ax, [M['stages'][k]['p'] for k in keys])
+    how = {'pure': r'$\int_{P_{\rm feed}}^{p_{\rm pore}} v_0\,dP=\mu_s-\mu_s^{\rm feed}$,  $v_0(P)$ of the pure solvent (calibration sweep)',
+           'gel': r'$dP=d\mu_s/\bar v_s$,  in-gel $\bar v_s(x_s,P)$ (calibration sweep)'}.get(M['vbar'], r'$p=P_{\rm feed}+(\mu_s-\mu_s^{\rm feed})\,\rho_s^{\rm feed}$')
+    ax.set_title('pore pressure from the solvent chemical potential:  ' + how, fontsize=16)
+    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, -0.14), ncol=1, fontsize=14, framealpha=0.95, borderaxespad=0.0)
+    fig.suptitle(f'Pore pressure across the permeation cell  |  {cfg.sim_name}', fontsize=13, fontweight='bold')
+    return _save(fig, cfg, 'perm_pore_pressure')

@@ -261,10 +261,39 @@ def two_piston_perm(root):
         '# velocity-controlled stage (deck Phase 2v): key value\n'
         f'step_start {ns}\nsteps 6000\nvfeed_set {-vq}\nvfeed_meas {-vq}\nvfeed_user 0\navg_step_a {int(0.6 * ns)}\navg_step_b {ns}\n'
         f'z_feed_a {Z_FEED - 0.0015 * 0.6 * ns}\nz_feed_b {Z_FEED - 0.0015 * ns}\narea {LX * LY}\ndP_drive 0.1\nP_target 1.5\nfrozen_follows 1\n')
+    # ---- solvent chemical potential tables (deck 2026-12-09; lib/chempot.py reduce): a flat reference and a drive whose
+    #      mu_s falls linearly across the gel by v_0 dP = 0.21 kT (dP 0.1 at v_0 2.1)
+    write_mu_profile(cp / f'mu_profile_ref_{st}.dat', rsteps, Z_FEED + 0 * rsteps, Z_PERM + 0 * rsteps, 0.0)
+    w = steps >= 0.6 * ns
+    write_mu_profile(cp / f'mu_profile_{st}.dat', steps[w], zf[w], zp[w], 0.21)
     with open(r / 'data_files' / f'final_uniperm_{st}.data', 'w') as f:
         f.write(f'fixture\n\n10 atoms\n7 atom types\n\n0.0 {LX} xlo xhi\n0.0 {LY} ylo yhi\n0.0 {LZ} zlo zhi\n')
     (r / 'log.lammps').write_text(_log(steps))
     return st
+
+
+def write_mu_profile(path, steps, z_feed, z_perm, drop, rc=1.122, nper=8.0, bw=1.0):
+    """A mu_profile table as lib/chempot.py reduce writes it: per frame and 1 sigma bin the sampled volume (the slab
+    within rc of a piston plane left out), the test-insertion count and sum of exp(-dU/kT), and the bead counts.
+    Solvent 0.47 in the reservoirs and 0.27 in the gel, mu_ex 3.8 in the reservoirs; mu_s falls by `drop` kT
+    linearly from the gel's feed face to the support."""
+    edges = np.arange(0.0, LZ + bw, bw)
+    zc = edges[:-1] + 0.5 * bw
+    in_gel = (zc > Z_GEL_LO) & (zc < Z_GEL_HI)
+    rho = np.where(in_gel, 0.27, 0.47)
+    dmu = -drop * np.clip((Z_GEL_HI - zc) / (Z_GEL_HI - Z_SUP), 0.0, 1.0)
+    p_ins = rho * np.exp(-(np.log(0.47) + 3.8 + dmu))
+    with open(path, 'w') as f:
+        f.write('# mu_profile v1 -- Widom insertion sums per z-bin and frame (scripts/lib/chempot.py reduce)\n# traj fixture\n'
+                f'# meta rc={rc} bin={bw} nper={nper} eps_ss=1.0 eps_sp=1.0 temp=1.0 seed=0\n'
+                '# step z_feed z_perm k z_lo vol n_ins sum_e sum_e2 n_solv n_poly\n')
+        for t, a, b in zip(steps, z_feed, z_perm):
+            vol = LX * LY * np.clip(np.minimum(edges[1:], a - rc) - np.maximum(edges[:-1], b + rc), 0.0, None)
+            for k in np.where(vol > 0)[0]:
+                n_ins = int(nper * vol[k])
+                se = n_ins * p_ins[k] * (1 + rng.normal(0, 0.01))
+                f.write(f'{int(t)} {a:.4f} {b:.4f} {k} {edges[k]:.4f} {vol[k]:.3f} {n_ins} {se:.6f} {se * 0.5:.6f} '
+                        f'{int(rho[k] * vol[k] * (1 + rng.normal(0, 0.003)))} {int(0.28 * vol[k]) if in_gel[k] else 0}\n')
 
 
 def two_piston_comp(root, levels=('0.05', '0.10')):

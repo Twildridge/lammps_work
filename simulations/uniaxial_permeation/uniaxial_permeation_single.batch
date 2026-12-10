@@ -26,6 +26,10 @@ source "$HOME/Documents/lammps_work/scripts/batch_prologue.sh"
 #             kappa_f = q L/dP_measured on the rigid network (files _<NSTEPS>_f).
 #   Phase 2c  UNLOAD=1 (off by default): ramp back to zero dP and a free re-swelling hold
 #             (files _<NSTEPS>_u; ~10 M steps).
+#   chempot   CHEMPOT=1 (default): positions of the polymer and solvent beads are dumped CHEMPOT_FRAMES (200) times
+#             over each steady window (zero-flux reference, the drive's last 40 %, Phase 2v, Phase 2d) and reduced
+#             after the run to mu_profile_* tables, the solvent chemical potential profile (lib/chempot.py); the
+#             dumps (~7 GB of scratch) are then deleted. KEEP_MU_TRAJ=1 keeps them, CHEMPOT=0 turns it off.
 # The feed reservoir has to last through 2v and 2d (the deck halts cleanly at 2 sigma); the plan below
 # checks it and shortens the two stages when it would not. The deck has no wall_timeout.
 #
@@ -79,6 +83,7 @@ export DP_PISTON="${DP_PISTON:-${PLAN_DP:-0.1}}"
 export VCTRL="${VCTRL:-1}" VCTRL_STEPS="${VCTRL_STEPS:-${PLAN_STAGE:-4000000}}" VCTRL_AVG_STEPS="${VCTRL_AVG_STEPS:-0}" VFEED="${VFEED:-0}"
 export FROZEN="${FROZEN:-1}" FROZEN_STEPS="${FROZEN_STEPS:-${PLAN_STAGE:-4000000}}"
 export UNLOAD="${UNLOAD:-0}" UNLOAD_STEPS="${UNLOAD_STEPS:-8000000}"
-echo ">>> DATANAME=$DATANAME DP_PISTON=$DP_PISTON NSTEPS=$NSTEPS VCTRL=$VCTRL ($VCTRL_STEPS) FROZEN=$FROZEN ($FROZEN_STEPS, $FROZEN_AT) UNLOAD=$UNLOAD"
+export CHEMPOT="${CHEMPOT:-1}" CHEMPOT_FRAMES="${CHEMPOT_FRAMES:-200}"
+echo ">>> DATANAME=$DATANAME DP_PISTON=$DP_PISTON NSTEPS=$NSTEPS VCTRL=$VCTRL ($VCTRL_STEPS) FROZEN=$FROZEN ($FROZEN_STEPS, $FROZEN_AT) UNLOAD=$UNLOAD CHEMPOT=$CHEMPOT ($CHEMPOT_FRAMES frames/window)"
 
 bash "$LAMMPS_WORK_DIR/scripts/run_lammps.sh" "$FOLDER" "$DATANAME" "$INTERACTION" "$NSTEPS"

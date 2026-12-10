@@ -15,6 +15,7 @@ KNOBS=(
     frozen frozen_steps frozen_at feed_frozen_gap                           # permeation, frozen network
     vctrl vctrl_steps vctrl_avg_steps vfeed                                 # permeation, velocity-controlled flux (Phase 2v)
     seat_support seat_frac seat_vel seat_hold_steps damp_ramp               # permeation, seating on the support + damper through the ramp (2026-11-24)
+    chempot chempot_frames chempot_min_every                                # permeation, position dumps for the solvent chemical potential (2026-12-09)
     drive_split hold_auto seat_mode seat_gap_rg disp_fine_nfreq disp_fine_bin   # compression decks
     unload unload_steps unload_margin                                       # compression / shear unload
     save_strained                                                           # strained-state restart at the end of each hold (default 1; 0 = off)
@@ -112,7 +113,9 @@ output_files/
   permeation_data/     solvent crossing the gel (flux, expelled volume)
   displacement_data/   polymer displacement profiles
   pair_data/           per-pair and per-bond dumps (pore and bond analysis)
-  chemical_potential/  solvent density profiles
+  chemical_potential/  solvent density profiles; mu_profile_* = the solvent chemical potential (Widom insertion sums per
+                       z-bin and frame, reduced by postprocess.sh from traj_files/mu_traj_*, which is then deleted)
+                       and mu_planes_* = the piston planes at the same steps
 
 output_plots/
   <stem>_<figure>.png                        the results figures of postprocess.sh

@@ -47,5 +47,22 @@ case "$FOLDER" in
         try python "$LIB/plot_stress_profiles.py" . "$STEM" "$OLDSTEPS"
         try python "$LIB/plot_piston_data.py" . "$STEM" "$OLDSTEPS" ;;
 esac
+
+# Solvent chemical potential (decks with -var chempot 1: uniaxial_permeation since 2026-12-09). Each position dump
+# traj_files/mu_traj_<tag>.lammpstrj is reduced to output_files/chemical_potential/mu_profile_<tag>.dat (lib/chempot.py:
+# Widom insertion sums per z-bin and frame; MU_NPER insertions per sigma^3, MU_PROCS frames at a time) and then
+# deleted, since the table holds everything the notebooks read. KEEP_MU_TRAJ=1 keeps the dumps. A table that already
+# exists is not rebuilt.
+for MU_TRAJ in traj_files/mu_traj_*.lammpstrj; do
+    [ -f "$MU_TRAJ" ] || continue
+    MU_TAG=$(basename "$MU_TRAJ" .lammpstrj); MU_TAG=${MU_TAG#mu_traj_}
+    MU_OUT="output_files/chemical_potential/mu_profile_${MU_TAG}.dat"
+    if [ ! -s "$MU_OUT" ]; then
+        try python "$LIB/chempot.py" reduce "$MU_TRAJ" --out "$MU_OUT" \
+            --planes "output_files/chemical_potential/mu_planes_${MU_TAG}.dat" \
+            --interaction "$INTERACTION" --nper "${MU_NPER:-8}"
+    fi
+    if [ -s "$MU_OUT" ] && [ "${KEEP_MU_TRAJ:-0}" != 1 ]; then rm -f "$MU_TRAJ"; fi
+done
 echo "Done: $RUN_DIR"
 exit $FAILED

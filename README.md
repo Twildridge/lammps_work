@@ -89,6 +89,7 @@ Production runs on Expanse (SDSC). Pod (CNSI, UCSB) is the backup since 2026-11-
 | `lsync`, collaborator access, SSH keys on a cluster, merge conflicts | [docs/github_sync.md](docs/github_sync.md) |
 | A new cluster account: clone, Python, copying data files | [docs/cluster_setup.md](docs/cluster_setup.md) |
 | Expanse and Pod settings, partitions, allocation sizes | [docs/cluster_reference.md](docs/cluster_reference.md) |
+| LAMMPS version, compiler, the two packages the decks need, how runs are launched | [lammps_build/README.md](lammps_build/README.md) |
 | The run log behind the "Recent runs" table | [docs/run_log.md](docs/run_log.md) |
 | LJ units, simulation parameters, barostat and piston choices | [docs/physics_reference.md](docs/physics_reference.md) |
 | A specific error message | [docs/common_issues.md](docs/common_issues.md) |

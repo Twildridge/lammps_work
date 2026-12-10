@@ -76,7 +76,7 @@ Open the notebooks on the MacBook in JupyterLab (`jupyter lab`). They read data 
 | Notebook (`scripts/`) | Library (`scripts/lib/`) | What it produces |
 |---|---|---|
 | `uniaxial_compression_single.ipynb`, `uniaxial_compression_sweep.ipynb` | `uniaxial.py` (`volfrac.py`) | Two-piston compression, one level or a whole sweep: M, G, the unload D_c, κ = D_c/M, stresses, volume fractions |
-| `uniaxial_permeation_single.ipynb` | `uniaxial.py` (`volfrac.py`, `psd.py`) | Two-piston permeation: D_c and M from the polymer displacement, κ from the velocity-controlled and frozen stages, their reconciliation |
+| `uniaxial_permeation_single.ipynb` | `uniaxial.py` (`volfrac.py`, `psd.py`, `chempot.py`) | Two-piston permeation: the solvent chemical potential and pore pressure across the cell, D_c and M from the polymer displacement, κ from the velocity-controlled and frozen stages, their reconciliation |
 | `isotropic_compression_single.ipynb`, `isotropic_compression_sweep.ipynb` | `isotropic.py` | Bulk modulus K from the hold, D_m = (K/M) D_c and κ = D_m/K from the free re-swelling unload |
 | `simple_shear_single.ipynb`, `simple_shear_sweep.ipynb` | `shear.py` | Shear modulus G, N1/N2, unload D_c and κ = D_c/G |
 | `manuscript_figures.ipynb` | `manuscript.py`, `compare.py`, `chain_length.py` | The paper's figures, each editable in its cell; then the figures that combine decks: D_c(φ_s), κ(φ_s), the equation of state σ′(φ_s) |
@@ -179,13 +179,31 @@ The hold's consolidation and the free re-swelling are different processes on the
 `Config(mode="permeation")`. `uni.load_permeation` builds one dict `P` holding the total, partial and network stress and density evolutions (cividis, final curve bold, the zero-flux `_ref` baseline dashed), both wet pistons, the flux and the permeability. The notebook has four sections:
 
 1. Setup.
-2. Results: figure 1 the run as a timeline (`fig_perm_stages`), figure 2 D_c (`fig_perm_Dc`), figure 3 M (`fig_perm_M`), figure 4 the reconciliation (`fig_perm_reconcile`).
-3. Checks: the constant-dP flux (`fig_perm_flux`), the flux the fits imply (`fig_perm_flux_check`), M against the compression deck (`fig_perm_vs_compression`, using the M record the compression notebooks save with `save_M_record`), the unload (`fig_perm_Dc_unload`) and `fig_perm_v0_check`.
-4. The state of the gel during the drive: pistons, stresses, volume fractions, pore sizes.
+2. Solvent chemical potential and pore pressure across the cell (`fig_perm_chempot`, `fig_perm_pore_pressure`; figures A to C, see below).
+3. Results: figure 1 the run as a timeline (`fig_perm_stages`), figure 2 D_c (`fig_perm_Dc`), figure 3 M (`fig_perm_M`), figure 4 the reconciliation (`fig_perm_reconcile`).
+4. Checks: the constant-dP flux (`fig_perm_flux`), the flux the fits imply (`fig_perm_flux_check`), M against the compression deck (`fig_perm_vs_compression`, using the M record the compression notebooks save with `save_M_record`), the unload (`fig_perm_Dc_unload`) and `fig_perm_v0_check`.
+5. The state of the gel during the drive: pistons, stresses, volume fractions, pore sizes.
 
-`fig_network_stress` and `fig_osmotic_pressure` are not called under permeation, because p_pore(z) is not a reservoir baseline under flow and the deck does not measure the solvent chemical potential. `fig_perm_permeability`, `fig_perm_frozen` and `fig_perm_density` are also not called; all of these functions remain in the library. Figure references inside `lib/uniaxial.py` use function names, not numbers.
+`fig_network_stress` and `fig_osmotic_pressure` are not called under permeation, because their p_pore(z) is a reservoir baseline, which is not the pore pressure under flow. The pore pressure under flow comes from the solvent chemical potential (next section). `fig_perm_permeability`, `fig_perm_frozen` and `fig_perm_density` are also not called; all of these functions remain in the library. Figure references inside `lib/uniaxial.py` use function names, not numbers.
 
 The sync logs in when a trajectory is missing. An unresolved `<steps>` tag matches digits only, so a permeation pattern cannot stage a compression level's `_c<lvl>` dump.
+
+##### Solvent chemical potential and pore pressure (2026-12-09)
+
+Decks from 2026-12-09 dump the positions of the polymer and solvent beads 200 times over each steady window: the zero-flux reference, the last 40 % of the drive, the velocity-controlled stage and the frozen stage. After the run `postprocess.sh` reduces each dump with `lib/chempot.py reduce` to a table `mu_profile[_ref]_<stem>[_v|_f].dat` and deletes the dump. The table has one row per frame and 1 σ z-bin: the sampled volume, the number of test insertions and the sum of exp(−ΔU/k_BT) over them, and the solvent and polymer counts. `uni.add_perm_chempot` reads the tables into `P['mu']`.
+
+What is computed per bin is μ_s/k_BT = ln ρ_s − ln⟨exp(−ΔU/k_BT)⟩. ρ_s is the solvent number density of the bin, polymer-occupied space included. The average is over test solvent beads placed at uniformly random points of the bin (Widom insertion, 8 per σ³ per frame), ΔU being the energy of each with every polymer and solvent bead. The first term is the ideal part, the second the excess part. The constant ln Λ³ is left out, so the profile is drawn relative to the mean over the feed reservoir. Sums are pooled over the frames before the logarithms are taken, and the 95 % band comes from `MU_N_BLOCKS` consecutive blocks of frames.
+
+- **Interfaces.** ln ρ_s drops by about 0.6 at a gel face and the excess part rises by the same amount (figure B). Only the sum is physical. At local equilibrium ρ_s(z) = e^{μ_s/k_BT}⟨exp(−ΔU/k_BT)⟩_z at every point, so the sum is exact even for a bin that straddles a face, provided the density and the insertion average come from the same volume and the same frames. Both are taken from the same dump for that reason. Nothing is corrected or smoothed.
+- **Potential.** The test bead feels the shifted WCA, 4ε[(σ/r)¹² − (σ/r)⁶] − U(r_c). The decks' `lj/cut` is unshifted, but a constant step at the cutoff exerts no force, so the trajectory samples the shifted potential.
+- **Left out.** The slab within r_c = 1.12 σ of each piston plane, because the pistons interact with the solvent and their sheets are not summed. A bin is drawn when it was sampled for at least `MU_MIN_COVER` (0.5) of its volume × frames; that also drops the bins a piston swept during the window. The figures hatch the strip between each piston plane and the first bin drawn. The support plate does not interact with the solvent, so nothing is left out around it.
+- **Checks.** The zero-flux reference must be flat. Under flow μ_feed − μ_perm must equal ∫ v_0 dP of the pure solvent between the two measured piston pressures. The loading cell prints both with their intervals; neither involves a fitted number.
+- **Pore pressure** (`fig_perm_pore_pressure`). p_pore(z) is the pressure of the pure solvent that has the bin's μ_s: the P solving ∫ from P_feed to P of v_0 dP′ = μ_s − μ_feed. v_0(P) is the molar volume of the calibration sweep's pure-solvent boxes (`raw_table.vf0` of `calibration_lambda.json`; 2.125 at P 1.5), interpolated with a monotone cubic (`chempot.PureSolvent`). Only the feed value is set, to the measured feed-piston pressure. The permeate value is a result. `MU_VBAR = 'gel'` steps dP = dμ_s/v̄_s with the in-gel partial molar volume of the same sweep inside the gel (2.04–2.06 at P 1.5, extrapolated in composition beyond the sweep's range). That is the mixture-pressure change at fixed composition; it ends about 4 % of ΔP beyond the permeate pressure.
+- **Noise.** On the wide random 10-bead gel one bin of one frame has 0.06 k_BT, of which about 0.05 is the configuration and the rest the insertion sampling. Adding removal energies of real solvent beads (Bennett) improved this by 10 % and was not kept. A ΔP of 0.047 is 0.10 k_BT. 200 frames give about ±0.01 k_BT per bin at 95 %.
+
+`random_10b_wide_perm_1` predates the recording. Its two tables were made on the laptop from the 31-frame `gel_flow` movie and the 16-frame `traj_ref`: reference feed − permeate 0.011 [0.000, 0.022], drive 0.109 [0.089, 0.130] against 0.101 from the piston pressures.
+
+By hand: `python scripts/lib/chempot.py reduce <dump> --out <table> [--planes <mu_planes file>]`. The planes file is needed when the dump does not hold the piston atoms. About 30 core-seconds per frame of the 681 k-atom system; frames are reduced in parallel (`MU_PROCS`).
 
 ##### Pistons, flux and the constant-dP κ
 

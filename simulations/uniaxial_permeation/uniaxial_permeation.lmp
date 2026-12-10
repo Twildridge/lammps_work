@@ -283,6 +283,18 @@ variable skip_widom index 1
 variable num_widom_frames equal 50
 variable nfreq_widom_dump equal floor(${nsteps}/v_num_widom_frames)
 
+# ----- Solvent chemical potential (2026-12-09) -----
+# chempot = 1: a position dump of the mobile beads (polymer + solvent: type x y z) over every steady window -- the
+# zero-flux reference (_ref), the last vavg_run steps of the drive, the velocity-controlled stage (_v) and the
+# frozen-network stage (_f) -- at chempot_frames frames per window, never closer than chempot_min_every steps, and
+# the two piston planes at the same steps (mu_planes_*).  scripts/postprocess.sh reduces each dump to
+# output_files/chemical_potential/mu_profile_* (lib/chempot.py: Widom insertion sums per z-bin and frame) and then
+# deletes the dump (KEEP_MU_TRAJ=1 keeps it).  About 11 MB per frame on the wide 10-bead gel, ~7 GB of scratch for
+# the four windows.  The unload is a transient and is not recorded.
+variable chempot           index 1
+variable chempot_frames    index 200
+variable chempot_min_every index 2000
+
 # ----- Time Averaging (stress) -----  nfreq = nevery * nrepeat (LAMMPS constraint)
 # perm_stress_curves (2026-10-06): number of block-averaged profile snapshots (and traj_stress frames) over the
 # production run; -var perm_stress_curves from the batch (PERM_STRESS_CURVES).  10 is the historical value; a
@@ -894,7 +906,18 @@ dump traj_ref gel_system custom ${ref_nfreq} traj_files/traj_ref_${dataname}_${i
 
 variable ref_run_steps equal (floor(($(step)+${ref_avg_steps}-1)/${ref_nfreq})+1)*${ref_nfreq}-$(step)
 print '>>> Reference window: running ${ref_run_steps} steps (>= ${ref_avg_steps}, aligned to ref_nfreq=${ref_nfreq})'
+# solvent chemical potential: positions of the mobile beads + the piston planes (see chempot)
+if "${chempot} == 0" then "jump SELF mu_skip_ref"
+variable mu_every_raw equal floor(${ref_avg_steps}/${chempot_frames})
+variable mu_every equal (v_mu_every_raw>${chempot_min_every})*v_mu_every_raw+(v_mu_every_raw<=${chempot_min_every})*${chempot_min_every}
+dump mu_traj mobile custom ${mu_every} traj_files/mu_traj_ref_${dataname}_${interaction}_${nsteps}.lammpstrj type x y z
+dump_modify mu_traj format line "%d %.4f %.4f %.4f"
+fix mu_planes all print ${mu_every} "$(step) $(v_z_feed:%.5f) $(v_z_perm:%.5f)" &
+    file output_files/chemical_potential/mu_planes_ref_${dataname}_${interaction}_${nsteps}.dat screen no title "# step z_feed z_perm"
+print ">>> [chempot] mu_traj_ref_${dataname}_${interaction}_${nsteps}: one frame every ${mu_every} steps"
+label mu_skip_ref
 run ${ref_run_steps}
+if "${chempot} == 1" then "undump mu_traj" "unfix mu_planes" "variable mu_every delete" "variable mu_every_raw delete"
 
 undump pairlocal_ref
 undump traj_ref
@@ -1288,7 +1311,18 @@ run ${prod_a}
 variable z_feed_a equal $(v_z_feed)
 variable step_a   equal $(step)
 print ">>> drive: last ${vavg_run} steps start here (step ${step_a}, z_feed = ${z_feed_a}); the mean feed-piston velocity over them sets Phase 2v"
+# solvent chemical potential: positions of the mobile beads + the piston planes (see chempot)
+if "${chempot} == 0" then "jump SELF mu_skip_drive"
+variable mu_every_raw equal floor(${vavg_run}/${chempot_frames})
+variable mu_every equal (v_mu_every_raw>${chempot_min_every})*v_mu_every_raw+(v_mu_every_raw<=${chempot_min_every})*${chempot_min_every}
+dump mu_traj mobile custom ${mu_every} traj_files/mu_traj_${dataname}_${interaction}_${nsteps}.lammpstrj type x y z
+dump_modify mu_traj format line "%d %.4f %.4f %.4f"
+fix mu_planes all print ${mu_every} "$(step) $(v_z_feed:%.5f) $(v_z_perm:%.5f)" &
+    file output_files/chemical_potential/mu_planes_${dataname}_${interaction}_${nsteps}.dat screen no title "# step z_feed z_perm"
+print ">>> [chempot] mu_traj_${dataname}_${interaction}_${nsteps}: one frame every ${mu_every} steps"
+label mu_skip_drive
 run ${vavg_run}
+if "${chempot} == 1" then "undump mu_traj" "unfix mu_planes" "variable mu_every delete" "variable mu_every_raw delete"
 variable z_feed_b equal $(v_z_feed)
 variable step_b   equal $(step)
 variable lss_ok equal $(f_lss_win[1]>0.0)
@@ -1500,7 +1534,18 @@ fix halt_perm_v all halt ${volume_freq} v_feed_thickness <= ${feed_halt_thick} e
 fix halt_box_v all halt 1000 v_box_guard > 0.5 error continue
 
 print ">>> [vctrl] running ${vctrl_run} steps (>= vctrl_len=${vctrl_len}, aligned to nfreq=${nfreq_stress_v}); files tagged _${vctrl_tag};  feed reservoir now $(v_feed_thickness:%.2f) sigma, the stage takes $(-v_vfeed_set*v_vctrl_run*v_timestep_prod:%.2f)"
+# solvent chemical potential: positions of the mobile beads + the piston planes (see chempot)
+if "${chempot} == 0" then "jump SELF mu_skip_v"
+variable mu_every_raw equal floor(${vctrl_len}/${chempot_frames})
+variable mu_every equal (v_mu_every_raw>${chempot_min_every})*v_mu_every_raw+(v_mu_every_raw<=${chempot_min_every})*${chempot_min_every}
+dump mu_traj mobile custom ${mu_every} traj_files/mu_traj_${dataname}_${interaction}_${vctrl_tag}.lammpstrj type x y z
+dump_modify mu_traj format line "%d %.4f %.4f %.4f"
+fix mu_planes all print ${mu_every} "$(step) $(v_z_feed:%.5f) $(v_z_perm:%.5f)" &
+    file output_files/chemical_potential/mu_planes_${dataname}_${interaction}_${vctrl_tag}.dat screen no title "# step z_feed z_perm"
+print ">>> [chempot] mu_traj_${dataname}_${interaction}_${vctrl_tag}: one frame every ${mu_every} steps"
+label mu_skip_v
 run ${vctrl_run}
+if "${chempot} == 1" then "undump mu_traj" "unfix mu_planes" "variable mu_every delete" "variable mu_every_raw delete"
 
 unfix halt_box_v
 unfix halt_perm_v
@@ -1634,7 +1679,18 @@ if "${vctrl_active} == 1" then &
     "print '>>> [frozen] feed piston $(v_feed_poly_gap:%.2f) sigma above the outermost frozen bead (z = $(c_maxz:%.2f)): room for $(v_frozen_room:%.2f) sigma of travel before the limit feed_frozen_gap = ${feed_frozen_gap}; the stage takes $(abs(v_vfeed_set)*v_frozen_run*v_timestep_prod:%.2f), and at this velocity the limit is reached at about step $(step+v_frozen_room/(abs(v_vfeed_set)*v_timestep_prod):%.0f) (stage planned to step ${frozen_stop})'" &
 else &
     "print '>>> [frozen] feed piston $(v_feed_poly_gap:%.2f) sigma above the outermost frozen bead (z = $(c_maxz:%.2f)): room for $(v_frozen_room:%.2f) sigma of travel before the limit feed_frozen_gap = ${feed_frozen_gap}'"
+# solvent chemical potential: positions of the mobile beads + the piston planes (see chempot)
+if "${chempot} == 0" then "jump SELF mu_skip_f"
+variable mu_every_raw equal floor(${frozen_len}/${chempot_frames})
+variable mu_every equal (v_mu_every_raw>${chempot_min_every})*v_mu_every_raw+(v_mu_every_raw<=${chempot_min_every})*${chempot_min_every}
+dump mu_traj mobile custom ${mu_every} traj_files/mu_traj_${dataname}_${interaction}_${frozen_tag}.lammpstrj type x y z
+dump_modify mu_traj format line "%d %.4f %.4f %.4f"
+fix mu_planes all print ${mu_every} "$(step) $(v_z_feed:%.5f) $(v_z_perm:%.5f)" &
+    file output_files/chemical_potential/mu_planes_${dataname}_${interaction}_${frozen_tag}.dat screen no title "# step z_feed z_perm"
+print ">>> [chempot] mu_traj_${dataname}_${interaction}_${frozen_tag}: one frame every ${mu_every} steps"
+label mu_skip_f
 run ${frozen_run}
+if "${chempot} == 1" then "undump mu_traj" "unfix mu_planes" "variable mu_every delete" "variable mu_every_raw delete"
 
 if "$(step) < ${frozen_stop}" then &
     "print '>>> [frozen] ENDED EARLY at step $(step) (planned ${frozen_stop}): feed piston to outermost frozen bead $(v_feed_poly_gap:%.2f) sigma (limit ${feed_frozen_gap}), feed reservoir $(v_feed_thickness:%.2f) (limit ${feed_halt_thick}), box guard $(v_box_guard:%.0f) (1 = a piston is at a box face)'"

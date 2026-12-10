@@ -49,6 +49,13 @@ uni.add_perm_psd(cfgp, Rp, P)                # geometric porosity + PSD on the s
 uni.add_perm_displacement(cfgp, Rp, P)
 uni.add_perm_vctrl(cfgp, Rp, P)              # deck Phase 2v: feed piston at a prescribed velocity, live network
 uni.add_perm_frozen(cfgp, Rp, P)             # deck Phase 2d: the frozen network at the same velocity
+uni.add_perm_chempot(cfgp, Rp, P)            # solvent chemical potential tables (deck 2026-12-09): flat reference, drive drop 0.21 kT
+M_ = P['mu']
+assert M_ is not None and set(M_['stages']) == {'ref', 'drive'}, 'mu_profile fixtures not loaded'
+assert abs(M_['stages']['ref']['drop']) < 0.01 and abs(M_['stages']['drive']['drop'] - 0.21) < 0.01, 'chemical potential drop off'
+assert abs(M_['stages']['drive']['p_perm_res'] - 1.5) < 0.01, 'pore pressure does not return the permeate pressure'
+uni.fig_perm_chempot(cfgp, Rp, P); uni.fig_perm_pore_pressure(cfgp, Rp, P)
+plt.close('all')
 uni.print_perm_summary(cfgp, Rp, P)
 X = uni.perm_reconcile(cfgp, Rp, P)
 # the fixture's stages: one prescribed flux, dP 0.10 live and 0.12 frozen
