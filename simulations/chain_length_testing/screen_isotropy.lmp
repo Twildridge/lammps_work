@@ -68,6 +68,7 @@ atom_modify map array
 
 # a write_data file carries Pair Coeffs / Bond Coeffs sections: declare the styles first
 pair_style lj/cut 1.122
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
 bond_style fene
 read_data data_files/${dataname}.data
 reset_timestep 0
@@ -85,6 +86,14 @@ compute mobile_temp mobile temp
 
 # ========== Force field (as slab_with_support.lmp, Phase 1) ==========
 pair_style lj/cut 1.122
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
+print "****************************************************************************************************"
+print "*** PAIR ENERGY NOTE: pair_modify shift yes is ON (added 2026-12-14)."
+print "*** The pair potential is shifted to zero at its cutoff: U(r) = 4 eps [(s/r)^12 - (s/r)^6] - U(rc)."
+print "*** Forces, pressures and stresses are the same as in earlier runs.  PotEng / E_pair / TotEng are NOT:"
+print "*** logs written before 2026-12-14 had no shift, so their pair energy is LOWER by eps for every pair"
+print "*** inside the cutoff (rc = 1.122).  Do not compare energies across that date without adding it back."
+print "****************************************************************************************************"
 pair_coeff * * 1.0 ${sigma} 1.122
 pair_coeff 1 3 ${epsSP} ${sigma} 1.122
 pair_coeff 2 3 ${epsSP} ${sigma} 1.122

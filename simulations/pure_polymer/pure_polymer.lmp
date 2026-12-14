@@ -221,6 +221,7 @@ if "${phase_sweep} == 1" then "jump SELF label_skip_stage0"
 #   expands them safely before FENE is activated.
 # =====================================================================
 pair_style lj/cut 1.122
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
 pair_coeff * * ${epsSS} ${sigma} 1.122
 
 bond_style harmonic
@@ -239,6 +240,14 @@ label label_skip_stage0
 # and needed whether Stage 0 ran or was skipped.  pair_cut: 1.122 (WCA) for the single
 # state point, 2.5 (attractive LJ) for the sweep.
 pair_style lj/cut ${pair_cut}
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
+print "****************************************************************************************************"
+print "*** PAIR ENERGY NOTE: pair_modify shift yes is ON (added 2026-12-14)."
+print "*** The pair potential is shifted to zero at its cutoff: U(r) = 4 eps [(s/r)^12 - (s/r)^6] - U(rc)."
+print "*** Forces, pressures and stresses are the same as in earlier runs.  PotEng / E_pair / TotEng are NOT:"
+print "*** logs written before 2026-12-14 had no shift, so their pair energy is LOWER by |U(rc)| for every pair"
+print "*** inside the cutoff: eps at rc = 1.122, 0.0163 eps at rc = 2.5 (this run: rc = ${pair_cut}).  Do not compare energies across that date."
+print "****************************************************************************************************"
 pair_coeff * * ${epsSS} ${sigma} ${pair_cut}
 
 bond_style fene

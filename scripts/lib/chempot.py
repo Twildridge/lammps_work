@@ -10,8 +10,9 @@ For every z-bin of a trajectory frame
 rho_s(z)   solvent number density of the bin: solvent beads / sampled bin volume (polymer-occupied space included)
 dU         energy of a test solvent bead placed at a uniformly random point of the bin, with every polymer and
            solvent bead (Widom insertion).  The potential is the WCA the forces of the decks correspond to:
-           4 eps [(s/r)^12 - (s/r)^6] - U(rc), cut at rc.  The decks' pair_style lj/cut is unshifted, but a constant
-           step at the cutoff exerts no force, so the trajectory samples the shifted potential.
+           4 eps [(s/r)^12 - (s/r)^6] - U(rc), cut at rc.  The decks set pair_modify shift yes since 2026-12-14; earlier runs
+           left lj/cut unshifted, but a constant step at the cutoff exerts no force, so their trajectories sample
+           the same shifted potential and this reduction applies to both.
 ln Lambda^3 is a constant and is left out; only differences of mu_s mean anything.
 
 The ideal part ln rho_s and the excess part mu_ex each jump at a gel face (the solvent density falls, the insertion

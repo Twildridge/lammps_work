@@ -346,6 +346,14 @@ atom_style molecular
 atom_modify map array
 
 pair_style lj/cut 1.122
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
+print "****************************************************************************************************"
+print "*** PAIR ENERGY NOTE: pair_modify shift yes is ON (added 2026-12-14)."
+print "*** The pair potential is shifted to zero at its cutoff: U(r) = 4 eps [(s/r)^12 - (s/r)^6] - U(rc)."
+print "*** Forces, pressures and stresses are the same as in earlier runs.  PotEng / E_pair / TotEng are NOT:"
+print "*** logs written before 2026-12-14 had no shift, so their pair energy is LOWER by eps for every pair"
+print "*** inside the cutoff (rc = 1.122).  Do not compare energies across that date without adding it back."
+print "****************************************************************************************************"
 bond_style fene
 
 read_data data_files/${dataname}.data nocoeff

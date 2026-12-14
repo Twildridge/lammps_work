@@ -163,6 +163,14 @@ group walls   type 2 3    # combined frozen group
 # Interactions reproduce the slab_with_support.lmp conventions after
 # the 3→1, 4→2, 5→3 type remapping performed by split_gel_data.py.
 pair_style lj/cut 1.122
+pair_modify shift yes                      # energy -> 0 at the cutoff (true WCA energy); forces unchanged.  Added 2026-12-14.
+print "****************************************************************************************************"
+print "*** PAIR ENERGY NOTE: pair_modify shift yes is ON (added 2026-12-14)."
+print "*** The pair potential is shifted to zero at its cutoff: U(r) = 4 eps [(s/r)^12 - (s/r)^6] - U(rc)."
+print "*** Forces, pressures and stresses are the same as in earlier runs.  PotEng / E_pair / TotEng are NOT:"
+print "*** logs written before 2026-12-14 had no shift, so their pair energy is LOWER by eps for every pair"
+print "*** inside the cutoff (rc = 1.122).  Do not compare energies across that date without adding it back."
+print "****************************************************************************************************"
 pair_coeff * * 0.0 ${sigma} 0.0       # default: all off
 pair_coeff 1 1 ${epsSS} ${sigma} 1.122  # solvent–solvent
 

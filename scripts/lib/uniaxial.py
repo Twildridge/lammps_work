@@ -439,6 +439,9 @@ class Config:
     SOLV_Q: float = 0.025                 # solvent content of the gel (gel_solvent_series): the slab between the planes below which the
                                           # fractions SOLV_Q and 1 - SOLV_Q of the polymer mass lie.  Part of the definition: the outer
                                           # few % of the mass is the surface fringe, whose thickness changes most (totals move with q)
+    L_RG_FREE: float = None               # Rg thickness of the FREE gel before the plates seat (the deck's `>>> reference check` log line,
+                                          # "Rg thickness free").  Set: the strain-cycle figures mark it, as a strain from the seated
+                                          # reference (negative: seating pre-strains the gel), the level the free re-swelling returns to
     SOLV_RATE_WINDOW: float = 0.3         # the rate is a local straight-line slope over +/- this fraction of the time since the phase began
     DC_PRIMARY: str = 'unload'            # the D_c that kappa = D_c/M, fig_kappa and the summary use: the free re-swelling profile fit.
                                           # 2026-11-17: the only one -- the hold (load) fits are archived (archive/scripts/lib/
@@ -6723,6 +6726,20 @@ def _phase_spans(ax, cfg, ev, labels=True):
     return ''
 
 
+def _colored_note(ax, xy, pieces, offset, fontsize=11.5, gap=6.0):
+    """One line of text in several colors, its right end at the data point xy + offset (points; the baseline).
+    pieces: [(string, color)] from RIGHT to LEFT.  Each piece is its own annotation, placed `gap` points left of the one
+    before it on the same baseline at draw time, so the line stays together when the font size is changed afterwards."""
+    box = dict(boxstyle='round,pad=0.3', fc='white', ec='none', alpha=0.85)
+    prev = None
+    for txt, col in pieces:
+        if prev is None:
+            prev = ax.annotate(txt, xy, textcoords='offset points', xytext=offset, ha='right', va='baseline', fontsize=fontsize, color=col, bbox=box)
+        else:
+            prev = ax.annotate(txt, (0.0, xy[1]), xycoords=(prev, 'data'), textcoords='offset points', xytext=(-gap, offset[1]),
+                               ha='right', va='baseline', fontsize=fontsize, color=col, bbox=box)
+
+
 def _strain_cycle_axis(ax, cfg, R, L, ev, labels=True):
     """The three strains of the level over its whole load + unload, time in tau since the ramp start."""
     lvl, U = L['lvl'], L.get('U')
@@ -6744,14 +6761,15 @@ def _strain_cycle_axis(ax, cfg, R, L, ev, labels=True):
         has = U is not None and 'pist_eps' in U
         ax.plot(tau(cat(PS[:, 0], U['pist_ts'] if has else None)), cat(PS[:, 3], U['pist_eps'] if has else None),
                 '-', color='0.35', lw=3.2, alpha=0.35, label=r'$\varepsilon_\mathrm{plates}$: plate gap')
+    if S is not None and getattr(cfg, 'L_RG_FREE', None) and S[0, 1]:
+        e_free = (S[0, 1] - float(cfg.L_RG_FREE)) / S[0, 1]
+        ax.axhline(e_free, color=WONG['blue'], ls=':', lw=1.6, label=rf'free gel before the plates seat ($\varepsilon_{{Rg}}={e_free:+.3f}$)')
     ax.axhline(L['eps'], color='0.3', ls=':', lw=1.0)
     ax.axhline(0.0, color='0.3', ls=':', lw=1.0)
-    box = dict(boxstyle='round,pad=0.25', fc='white', ec='none', alpha=0.85)
-    ax.annotate(f'end of hold: Rg {sig(L.get("eps_rg", np.nan))}  BB {sig(L.get("eps_bb", np.nan))}', (tau(ev['t_hold1']), L.get('eps_rg', L['eps'])),
-                textcoords='offset points', xytext=(-8, -9), ha='right', va='top', fontsize=10, color=WONG['blue'], bbox=box)
+    rg_bb = lambda D: [(f'BB {sig(D.get("eps_bb", np.nan))}', WONG['vermillion']), (f'$R_g$ {sig(D.get("eps_rg", np.nan))}', WONG['blue'])]
+    _colored_note(ax, (tau(ev['t_hold1']), L.get('eps_rg', L['eps'])), rg_bb(L) + [('end of hold:', 'k')], (-8, -20))
     if U is not None and np.isfinite(U.get('eps_rg', np.nan)):
-        ax.annotate(f'end of unload: Rg {sig(U["eps_rg"])}  BB {sig(U.get("eps_bb", np.nan))}', (tau(ev['t_end']), U['eps_rg']),
-                    textcoords='offset points', xytext=(-6, 8), ha='right', va='bottom', fontsize=10, color=WONG['blue'], bbox=box)
+        _colored_note(ax, (tau(ev['t_end']), U['eps_rg']), rg_bb(U) + [('end of unload:', 'k')], (-6, 11))
     ax.set_ylabel(r'strain  $\varepsilon=(L_0-L)/L_0$', fontsize=16)
     ax.tick_params(labelsize=14)
     ax.grid(alpha=0.3)
