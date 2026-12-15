@@ -9643,7 +9643,7 @@ def add_perm_chempot(cfg, R, P, verbose=True):
     corresponds to.  Reads the run's mu_profile tables (lib/chempot.py reduce: per z-bin and frame, the sampled
     volume, the solvent count and the sum of exp(-dU/kT) over uniformly placed test beads).
 
-    mu_s(z)/kT = ln rho_s(z) - ln<exp(-dU/kT)>_z, sums pooled over the stage's frames; reported as mu_s - <mu_s> of
+    mu_s(z)/kT = ln(rho_s(z) Lambda^3) - ln<exp(-dU/kT)>_z, sums pooled over the stage's frames; reported as mu_s - <mu_s> of
     the feed reservoir, with the interval from MU_N_BLOCKS blocks of frames.  Nothing is fitted or smoothed, and the
     reservoirs are not forced: two parameter-free checks are printed per stage,
       * zero-flux reference: the profile must be flat, feed - permeate = 0;
@@ -9773,7 +9773,7 @@ def fig_perm_chempot(cfg, R, P, stages=None, parts='drive'):
     with the band of its interval (blocks of frames, cfg.MU_N_BLOCKS).  The dashed stub in the permeate reservoir is
     what each stage's two measured piston pressures predict, -integral of v_0 dP: the curve has to end on it, and the
     zero-flux reference has to stay on 0.  The cell is drawn for the pistons of the drive (P['mu']['frame']).
-    Second figure (parts = a stage key, None = off): the two parts of that stage's mu_s, the ideal ln rho_s and the
+    Second figure (parts = a stage key, None = off): the two parts of that stage's mu_s, the ideal ln(rho_s Lambda^3) and the
     excess mu_ex = -ln<exp(-dU/kT)>, each relative to its feed-reservoir value.  They jump by equal and opposite
     amounts at the gel faces; only their sum, the black curve, is the chemical potential."""
     M = P.get('mu')
@@ -9818,7 +9818,7 @@ def fig_perm_chempot(cfg, R, P, stages=None, parts='drive'):
     x = zn(R, pr['zc'])
     d_id = pr['lnrho'] - np.nanmean(pr['lnrho'][pr['feed']])
     d_ex = pr['muex'] - np.nanmean(pr['muex'][pr['feed']])
-    ax.plot(x, d_id, '-', color=WONG['blue'], lw=2.4, zorder=5, label=r'ideal part,  $\ln\rho_s$')
+    ax.plot(x, d_id, '-', color=WONG['blue'], lw=2.4, zorder=5, label=r'ideal part,  $\ln(\rho_s/\rho_{s,\rm feed})$')
     ax.plot(x, d_ex, '-', color=WONG['vermillion'], lw=2.4, zorder=5, label=r'excess part,  $\mu_s^{ex}/k_BT=-\ln\langle e^{-\Delta U/k_BT}\rangle$')
     ax.fill_between(x, pr['lo'], pr['hi'], color='k', alpha=0.18, lw=0, zorder=6)
     ax.plot(x, pr['dmu'], '-', color='k', lw=2.8, zorder=7, label=r'their sum,  $\mu_s/k_BT$')

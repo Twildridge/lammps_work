@@ -5,7 +5,7 @@ What is computed
 ----------------
 For every z-bin of a trajectory frame
 
-    mu_s(z)/kT = ln rho_s(z) + mu_ex(z)/kT,      mu_ex(z)/kT = -ln < exp(-dU/kT) >_z
+    mu_s(z)/kT = ln(rho_s(z) Lambda^3) + mu_ex(z)/kT,      mu_ex(z)/kT = -ln < exp(-dU/kT) >_z
 
 rho_s(z)   solvent number density of the bin: solvent beads / sampled bin volume (polymer-occupied space included)
 dU         energy of a test solvent bead placed at a uniformly random point of the bin, with every polymer and
@@ -13,10 +13,11 @@ dU         energy of a test solvent bead placed at a uniformly random point of t
            4 eps [(s/r)^12 - (s/r)^6] - U(rc), cut at rc.  The decks set pair_modify shift yes since 2026-12-14; earlier runs
            left lj/cut unshifted, but a constant step at the cutoff exerts no force, so their trajectories sample
            the same shifted potential and this reduction applies to both.
-ln Lambda^3 is a constant and is left out; only differences of mu_s mean anything.
+Lambda (thermal de Broglie wavelength) is the same everywhere at constant T and cancels in every difference of mu_s, the
+only thing reported; the code sets Lambda = sigma, i.e. it stores ln(rho_s sigma^3).
 
-The ideal part ln rho_s and the excess part mu_ex each jump at a gel face (the solvent density falls, the insertion
-gets harder) and only their sum is a physical quantity: at equilibrium rho_s(z) = e^{mu/kT} <exp(-dU/kT)>_z point by
+The ideal part ln(rho_s Lambda^3) and the excess part mu_ex each jump at a gel face (the solvent density falls, the insertion
+gets harder) and only their sum is a physical quantity: at equilibrium rho_s(z) Lambda^3 = e^{mu/kT} <exp(-dU/kT)>_z point by
 point, so the sum is uniform across an interface, and it stays exact for a bin that straddles one as long as the
 density and the insertion average are taken over the same volume and the same frames.  That is why both come from
 the same frames and the same bins here.
@@ -244,7 +245,7 @@ def load_profile(path):
 
 
 def _pooled(D, rows):
-    """mu_s, ln rho_s, mu_ex (kT) and the solvent bead fraction of the frames `rows`, sums pooled before the logs."""
+    """mu_s, ln(rho_s sigma^3), mu_ex (kT) and the solvent bead fraction of the frames `rows`, sums pooled before the logs."""
     vol, n_ins = D['vol'][rows].sum(0), D['n_ins'][rows].sum(0)
     ns, npol, se = D['n_solv'][rows].sum(0), D['n_poly'][rows].sum(0), D['sum_e'][rows].sum(0)
     with np.errstate(divide='ignore', invalid='ignore'):
