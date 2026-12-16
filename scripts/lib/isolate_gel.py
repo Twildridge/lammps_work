@@ -27,7 +27,7 @@ Why the redesign (volume-of-mixing pipeline, 2026-06):
 Usage
 -----
   python3 isolate_gel.py --input <final_config.data> --output <isolated.data>
-                         [--clearance 0.5] [--percentile 0.1]
+                         [--clearance 0.5] [--percentile 0.1] [--fold-z]
 
 Output atom types
 -----------------
@@ -395,6 +395,64 @@ def validate_bonds(atoms, bonds, box, max_bond=FENE_R0_MAX):
             f"a percolating direction was unwrapped, rotated or re-boxed.")
 
 
+def fold_gel_z(atoms, box, periodic_dims, min_dist=0.8):
+    """
+    Put a slab gel (percolating in x and y, finite in z) into a periodic box of
+    its own R_g height, H = sqrt(12) * std(z_polymer), so that the diffuse
+    fringes of the two faces interleave across the z boundary (2026-12-16).
+
+    The bounding-box isolation leaves the fringes facing each other across a
+    nearly polymer-free layer. For the random 10-bead gel they are ~12 sigma
+    thick on each face and N_f then counts ~50k bath beads: the box is not
+    homogeneous, which the calibration assumes. With H the polymer density is
+    uniform to a few percent.
+
+    x and y keep the original box. Polymer is wrapped modulo H (bonds follow by
+    minimum image); solvent is the layer |z - z_mean| <= H/2 minus the beads
+    within min_dist of the folded polymer. The few polymer-polymer overlaps of
+    the interleaved fringes are pushed apart by the engine's nve/limit stage.
+    Returns (atoms, new_box).
+    """
+    if not (_NUMPY_AVAILABLE and _SCIPY_AVAILABLE):
+        raise RuntimeError("--fold-z needs numpy and scipy")
+    if set(periodic_dims) != {'x', 'y'}:
+        raise ValueError(f"--fold-z is for a slab that percolates in x and y only; "
+                         f"this network percolates in {sorted(periodic_dims)}")
+    from scipy.spatial import cKDTree
+    poly = [a for a in atoms if a['type'] in POLYMER_TYPES]
+    solv = [a for a in atoms if a['type'] in SOLVENT_TYPES]
+    z = np.array([a['z'] for a in poly])
+    H = float(np.sqrt(12.0) * z.std())
+    zlo = float(z.mean()) - H / 2.0
+    lo = np.array([box['xlo'], box['ylo'], zlo])
+    L = np.array([box['xhi'] - box['xlo'], box['yhi'] - box['ylo'], H])
+    wrap = lambda group: np.mod(np.array([[a['x'], a['y'], a['z']] for a in group]) - lo, L) % L
+
+    solv = [a for a in solv if abs(a['z'] - (zlo + H / 2.0)) <= H / 2.0]
+    P, S = wrap(poly), wrap(solv)
+    tree = cKDTree(P, boxsize=L)
+    keep = tree.query(S)[0] >= min_dist
+    n_layer = len(solv)
+    solv = [a for a, k in zip(solv, keep) if k]
+    for group, X in ((poly, P), (solv, S[keep])):
+        for a, p in zip(group, X):
+            a['x'], a['y'], a['z'] = (float(v) for v in p + lo)
+
+    counts = np.histogram(P[:, 2], bins=max(4, int(H // 3)), range=(0.0, H))[0]
+    cv = counts.std() / counts.mean()
+    print(f"  Folded in z: bounding box {np.ptp(z):.2f} -> R_g height {H:.2f} sigma")
+    print(f"  Polymer density along z: cv {100*cv:.1f}%, min/mean {counts.min()/counts.mean():.2f}")
+    print(f"  Solvent: {n_layer} beads in the layer, {n_layer - len(solv)} within {min_dist} "
+          f"of folded polymer removed, {len(solv)} kept; "
+          f"{len(tree.query_pairs(min_dist))} polymer pairs (bonded included) below {min_dist}")
+    if cv > 0.10:
+        raise ValueError(f"folded polymer density still varies by {100*cv:.0f}% along z: the gel is "
+                         f"not a uniform slab, so the calibration box would not be homogeneous")
+    new_box = {'xlo': box['xlo'], 'xhi': box['xhi'], 'ylo': box['ylo'], 'yhi': box['yhi'],
+               'zlo': zlo, 'zhi': zlo + H}
+    return poly + solv, new_box
+
+
 # ---------------------------------------------------------------------------
 # LAMMPS I/O
 # ---------------------------------------------------------------------------
@@ -510,7 +568,7 @@ def write_lammps_data(path, atoms, bonds, box, masses):
 # ---------------------------------------------------------------------------
 # Main driver
 # ---------------------------------------------------------------------------
-def isolate_gel(input_file, output_file, clearance=BOX_CLEARANCE, percentile=0.1):
+def isolate_gel(input_file, output_file, clearance=BOX_CLEARANCE, percentile=0.1, fold_z=False):
     print(f"Input:     {input_file}")
     print(f"Output:    {output_file}")
     print(f"Clearance: {clearance}  |  Percentile: {percentile}")
@@ -518,12 +576,15 @@ def isolate_gel(input_file, output_file, clearance=BOX_CLEARANCE, percentile=0.1
     print(f"Read {len(atoms)} atoms, {len(bonds)} bonds")
     periodic = detect_percolating_dims(atoms, bonds, box)
     atoms = unwrap_atoms_via_bonds(atoms, bonds, box, periodic)
-    atoms = rotate_mobile_atoms(atoms, periodic)
-    ext   = find_gel_extent(atoms, clearance, percentile, box, periodic)
-    atoms = remove_non_gel_atoms(atoms, ext, periodic)
-    new_box = {'xlo': ext['xmin'], 'xhi': ext['xmax'],
-               'ylo': ext['ymin'], 'yhi': ext['ymax'],
-               'zlo': ext['zmin'], 'zhi': ext['zmax']}
+    if fold_z:
+        atoms, new_box = fold_gel_z(atoms, box, periodic)
+    else:
+        atoms = rotate_mobile_atoms(atoms, periodic)
+        ext   = find_gel_extent(atoms, clearance, percentile, box, periodic)
+        atoms = remove_non_gel_atoms(atoms, ext, periodic)
+        new_box = {'xlo': ext['xmin'], 'xhi': ext['xmax'],
+                   'ylo': ext['ymin'], 'yhi': ext['ymax'],
+                   'zlo': ext['zmin'], 'zhi': ext['zmax']}
     lx = new_box['xhi']-new_box['xlo']
     ly = new_box['yhi']-new_box['ylo']
     lz = new_box['zhi']-new_box['zlo']
@@ -553,5 +614,9 @@ if __name__ == '__main__':
                              f"only an initial condition — V_mix comes from the NPT run")
     parser.add_argument('--percentile', type=float, default=0.1,
                         help="Percentile for outlier exclusion (default 0.1)")
+    parser.add_argument('--fold-z', action='store_true',
+                        help="Slab gels: box of the gel's R_g height with the two diffuse faces "
+                             "interleaved across the z boundary, instead of the bounding box "
+                             "(calibration_sweep; --clearance and --percentile are then unused)")
     args = parser.parse_args()
-    isolate_gel(args.input, args.output, args.clearance, args.percentile)
+    isolate_gel(args.input, args.output, args.clearance, args.percentile, args.fold_z)

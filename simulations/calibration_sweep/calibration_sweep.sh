@@ -73,32 +73,26 @@ SCRIPTS_DIR="$(cd "${SCRIPT_DIR}/../../scripts" 2>/dev/null && pwd || echo "${SC
 # buried below and nothing is hard-coded in any .lmp (all -var driven).
 # =============================================================================
 
-# Base snapshot: the 14M-step P=1.5 slab_with_support_periodic equilibration
-# (must exist in SLAB_DATA_DIR on the cluster). NO per-pressure slab runs —
-# NPT re-equilibration at each grid P erases the snapshot's origin.
-BASE_SNAPSHOT="final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000000.data"
+# Base snapshot (must exist in SLAB_DATA_DIR on the cluster): the equilibrated
+# random 10-bead wide gel used by the uniaxial and shear runs. NO per-pressure
+# slab runs — NPT re-equilibration at each grid P erases the snapshot's origin.
+# (2026-08 sweep: final_config_slab_support_periodic_5beads_tall_rho04_new_1.0_1.0_14000000.data)
+BASE_SNAPSHOT="final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data"
+
+# 1 = isolate_gel.py --fold-z: box of the gel's R_g height with the two diffuse
+# faces interleaved, so the box is homogeneous along z. 0 = bounding box (2026-08).
+FOLD_Z=1
 
 # Pressure grid (plan: 0.5 … 2.0, step 0.25 or finer).
 PRESSURES=(0.50 0.75 1.00 1.25 1.50 1.75 2.00)
 
 # Composition grid: exact solvent counts N_f, identical at every pressure.
-# The base snapshot isolates to N_p = 104490, N_f = 55868 (equilibrium-swollen
-# at P = 1.5). Defaults: 10 geometric steps (ratio ≈ 0.90) from N_f_eq down to
-# ~0.39×N_f_eq. EDIT the lower end to match the max φ_p reached in the c0.40
-# uniaxial_compression_one_pist profiles before production (validation needs the grid
-# to span it).
-#
-# NOTE (2026-08-29): N_f_eq moved 53407 -> 55868 when isolate_gel.py stopped
-# trimming the polymer surface (the finite z faces now sit at the full polymer
-# span and keep ~2.4k more gel-internal solvent beads). The grid was regridded
-# geometrically from a new top of 55800 so the first point again sits on
-# N_f_eq — a 68-bead deletion, i.e. effectively the native loading. That point
-# is the sweep's only independent check: at P=1.5 it should relax back to the
-# parent snapshot's V and phi_p, because it IS the parent composition.
-# Ratio 0.900 -> 0.896; ln N_f span widens 4.7%. Bottom end unchanged.
-# Whole grid stays deletion-only (no target exceeds N_f_eq), so no bead is
-# ever inserted at a random position and left for the run to equilibrate.
-NF_GRID=(55800 50000 44800 40200 36000 32300 28900 25900 23200 20800)
+# The folded random gel has N_p = 136200 and 140131 solvent beads, its swelling
+# equilibrium at P = 1.5. 10 geometric steps (ratio 0.861), all deletions, so no
+# bead is ever inserted at a random position. Voronoi phi_p at P = 1.5 runs from
+# 0.44 to about 0.75; the compression sweeps reach 0.46 (reference) to 0.71
+# (40 % strain).
+NF_GRID=(138000 118900 102400 88200 75900 65400 56300 48500 41800 36000)
 
 # NPT thermal replicas per (P, N_f) grid point (velocity-seed variation only —
 # same input file via symlink).
@@ -164,6 +158,9 @@ mkdir -p "$SWEEP_LOG_DIR"
 ISOLATED_STEM="isolated_${BASE_SNAPSHOT#final_config_}"
 ISOLATED_STEM="${ISOLATED_STEM%.data}"
 
+FOLD_ARG=""
+if [ "$FOLD_Z" = "1" ]; then FOLD_ARG="--fold-z"; fi
+
 if ! command -v sbatch &>/dev/null; then
     echo "ERROR: sbatch not found. Are you on the Expanse login node?"
     exit 1
@@ -206,6 +203,19 @@ if [ -n "${STRANDED// /}" ]; then
     scancel $STRANDED || true
 fi
 
+# run_done <engine> <run dataname> <interaction> <nsteps>: true when a finished run of
+# this grid point is on disk (final data file and calibration dump). Finished points are
+# not submitted again, so the --only test counts toward the full sweep and rerunning
+# the same command fills only the gaps.
+run_done() {
+    local d
+    for d in "${CALIB_RUNS}/$1_$2_$3_"*/; do
+        if compgen -G "${d}data_files/pure*_$2_$3_$4.data" >/dev/null \
+           && [ -s "${d}traj_files/calib_$2_$3_$4.lammpstrj" ]; then return 0; fi
+    done
+    return 1
+}
+
 # Parse arguments
 FROM=0
 SKIP_PREP=0
@@ -220,6 +230,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -n "$ONLY" ]; then
+    # use the grid's own spelling (1.5 -> 1.50): it is part of every file name
+    MATCH=""
+    for P in "${PRESSURES[@]}"; do
+        if awk -v a="$P" -v b="$ONLY" 'BEGIN{exit !(a==b)}'; then MATCH="$P"; fi
+    done
+    if [ -z "$MATCH" ]; then echo "ERROR: --only ${ONLY} is not in PRESSURES (${PRESSURES[*]})"; exit 1; fi
+    ONLY="$MATCH"
     PRESSURES=("$ONLY")
     FROM=0
     echo ">>> --only ${ONLY}: single-pressure smoke test (auto-chaining disabled)"
@@ -249,6 +266,7 @@ echo "======================================"
     echo "date        ${SWEEP_TS}"
     echo "snapshot    ${BASE_SNAPSHOT}"
     echo "isolated    ${ISOLATED_STEM}"
+    echo "fold_z      ${FOLD_Z}"
     echo "pressures   ${PRESSURES[*]}"
     echo "nf_grid     ${NF_GRID[*]}"
     echo "nreps       ${NREPS}"
@@ -324,7 +342,7 @@ fi
 if [ -f "\$ISOLATED_OUT" ]; then
     echo "isolated file exists, skipping: \$ISOLATED_OUT"
 else
-    python3 "${SCRIPTS_DIR}/lib/isolate_gel.py" --input "\$SNAP_FILE" --output "\$ISOLATED_OUT"
+    python3 "${SCRIPTS_DIR}/lib/isolate_gel.py" --input "\$SNAP_FILE" --output "\$ISOLATED_OUT" ${FOLD_ARG}
 fi
 echo "\$ISOLATED_OUT" > "${MANIFEST_DIR}/prep_isolated.path"
 
@@ -379,6 +397,9 @@ for (( i=FROM; i<END; i++ )); do
     # pure_polymer companion — ONCE per pressure (N_p loading-independent)
     # ------------------------------------------------------------------
     POL_RUN_DATANAME="${ISOLATED_STEM}_polymer_only_pstar${P}"
+    if run_done pure_polymer "$POL_RUN_DATANAME" "$PURE_INTERACTION" "$NSTEPS"; then
+    echo "P=${P}: polymer companion already finished, skipped"
+    else
     POL_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_pol_p${P}_XXXXXX.batch")
     cat > "$POL_BATCH" << HEREDOC
 #!/usr/bin/env bash
@@ -415,6 +436,7 @@ module load python/3.8.12
 echo ""; echo "====== cpol_p${P} | \$(date) | \$(hostname) ======"
 export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
 export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
+export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
 export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
 # The isolated_* inputs are equilibrated FENE configurations, not fresh diamond
 # lattices: skip pure_polymer's Stage 0 harmonic pre-relax, which assumes ~0.52σ
@@ -437,6 +459,7 @@ HEREDOC
     POL_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$POL_BATCH")
     echo "P=${P}: submitted polymer companion   JID=${POL_JID}  (dep: ${PREP_DEP:-none})"
     BATCH_JIDS+=("$POL_JID")
+    fi
 
     # ------------------------------------------------------------------
     # Loading × replica loop — mixed + solvent companion, all concurrent
@@ -451,6 +474,9 @@ HEREDOC
     SOL_RUN_DATANAME="${ISOLATED_STEM}_nf${NF}_solvent_only_pstar${P}_rep${rep}"
 
     # ---- mixed NPT (pure_polymer engine, aniso) ----
+    if run_done pure_polymer "$MIX_RUN_DATANAME" "$INTERACTION" "$NSTEPS"; then
+    echo "P=${P} nf=${NF} rep=${rep}: mixed NPT already finished, skipped"
+    else
     MIX_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_mix_p${P}_nf${NF}_r${rep}_XXXXXX.batch")
     cat > "$MIX_BATCH" << HEREDOC
 #!/usr/bin/env bash
@@ -487,6 +513,7 @@ module load python/3.8.12
 echo ""; echo "====== cmix_p${P}_nf${NF}_r${rep} | \$(date) | \$(hostname) ======"
 export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
 export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
+export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
 export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
 # The isolated_* inputs are equilibrated FENE configurations, not fresh diamond
 # lattices: skip pure_polymer's Stage 0 harmonic pre-relax, which assumes ~0.52σ
@@ -509,8 +536,12 @@ HEREDOC
     MIX_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$MIX_BATCH")
     echo "P=${P} nf=${NF} rep=${rep}: submitted mixed NPT    JID=${MIX_JID}"
     BATCH_JIDS+=("$MIX_JID")
+    fi
 
     # ---- pure_solvent companion (same N_f — scale=1 ΔV_mix reference) ----
+    if run_done pure_solvent "$SOL_RUN_DATANAME" "$PURE_INTERACTION" "$NSTEPS"; then
+    echo "P=${P} nf=${NF} rep=${rep}: solvent NPT already finished, skipped"
+    else
     SOL_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_sol_p${P}_nf${NF}_r${rep}_XXXXXX.batch")
     cat > "$SOL_BATCH" << HEREDOC
 #!/usr/bin/env bash
@@ -547,6 +578,7 @@ module load python/3.8.12
 echo ""; echo "====== csol_p${P}_nf${NF}_r${rep} | \$(date) | \$(hostname) ======"
 export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
 export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
+export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
 export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
 
 SOL_SRC="${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF}_solvent_only.data"
@@ -564,6 +596,7 @@ HEREDOC
     SOL_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$SOL_BATCH")
     echo "P=${P} nf=${NF} rep=${rep}: submitted solvent NPT  JID=${SOL_JID}"
     BATCH_JIDS+=("$SOL_JID")
+    fi
 
     done  # end replica loop
     NF_IDX=$((NF_IDX+1))
@@ -598,8 +631,11 @@ module reset
 export CALIB_SWEEP_LOG_DIR="${SWEEP_LOG_DIR}"
 bash "${SCRIPT_DIR}/calibration_sweep.sh" --from ${NEXT_FROM} --skip-prep
 HEREDOC
-        DEP_ALL=$(IFS=:; echo "${BATCH_JIDS[*]}")
-        LAUNCH_JID=$(submit ${KILL_DEAD_DEP} --dependency=afterany:${DEP_ALL} "$LAUNCH_BATCH")
+        LAUNCH_DEP=""      # empty when every point of this pressure was already finished
+        if [ "${#BATCH_JIDS[@]}" -gt 0 ]; then
+            LAUNCH_DEP="--dependency=afterany:$(IFS=:; echo "${BATCH_JIDS[*]}")"
+        fi
+        LAUNCH_JID=$(submit ${KILL_DEAD_DEP} ${LAUNCH_DEP} "$LAUNCH_BATCH")
         echo "P=${P}: submitted next-batch launcher JID=${LAUNCH_JID}  (after all ${#BATCH_JIDS[@]} batch jobs, --from ${NEXT_FROM})"
     fi
 

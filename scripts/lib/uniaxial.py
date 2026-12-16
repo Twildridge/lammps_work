@@ -2480,7 +2480,7 @@ def _load_calib(R):
         except FileNotFoundError:
             R['CALIB'] = None
             print('NOTE: no calibration artifact -> phi_cal skipped '
-                  '(generate scripts/calibration/calibration_lambda.json with calibration_analysis.ipynb)')
+                  '(generate scripts/calibration/calibration_lambda_<network>.json with calibration_analysis.ipynb)')
 
 
 def _reference_volume_fractions(cfg, R):

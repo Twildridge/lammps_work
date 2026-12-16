@@ -61,6 +61,7 @@ lammps_work/                    ← This git repository
 │   │   ├── shear.py                         ← all shear analysis code for both shear decks (mirrors uniaxial.py and imports its machinery; G_STRAIN = M_STRAIN's counterpart)
 │   │   ├── isotropic.py                          ← all bulk-modulus analysis code (on top of uniaxial.py)
 │   │   ├── volfrac.py                       ← Voronoi volume fraction + λ calibration (shared with calibration_analysis.ipynb)
+│   │   ├── calib_sweep.py                   ← calibration sweep: grid, sync, per-dump Voronoi + z profiles (calibration_analysis.ipynb)
 │   │   ├── psd.py                           ← geometric porosity + pore-size distribution (2026-09-24)
 │   │   ├── chempot.py                       ← solvent chemical potential profile: Widom reduction of the mu_traj dumps + μ_s → pore pressure (2026-12-09)
 │   │   │   # data-file converters / CLI tools (imported by the converter notebooks, or run as `python scripts/lib/<tool>.py`)

@@ -45,9 +45,10 @@ Application per z-bin, per frame (solvent primary; polymer by complement):
     φ_f^cal(z) = min(1, λ(φ_p^vor(z), P_local) · φ_f^vor(z))
     φ_p^cal(z) = 1 − φ_f^cal(z)
 
-Coefficients live in scripts/calibration/calibration_lambda.json, written by
+Coefficients live in scripts/calibration/calibration_lambda_<network>.json, written by
 calibration_analysis.ipynb (coefficients, covariance, full raw table,
-metadata). load_calibration() reads it; lambda_of()/phi_calibrated() apply it.
+metadata). load_calibration() reads the one CALIBRATION_JSON names;
+lambda_of()/phi_calibrated() apply it.
 
 Conventions
 -----------
@@ -60,6 +61,8 @@ isotropic_compression.ipynb). Norm 'bin' divides by the geometric bin volume
 volume in the bin (exact saturation φ_f+φ_p=1 — use for the CALIBRATED φ).
 """
 
+from collections import deque
+from itertools import islice
 from pathlib import Path
 import json
 
@@ -68,9 +71,11 @@ import numpy as np
 SOLVENT_TYPE = 3
 MOBILE_TYPES = (1, 2, 3)
 
-# Default location of the calibration artifact, relative to this file
-# (scripts/lib/volfrac.py → scripts/calibration/calibration_lambda.json).
-CALIBRATION_JSON = Path(__file__).resolve().parent.parent / 'calibration' / 'calibration_lambda.json'
+# The calibration every analysis notebook applies. calibration_analysis.ipynb writes one file per
+# network, calibration_lambda_<network>.json, and never changes this line: to move the notebooks
+# to another network's calibration, edit the name here (2026-12-16).
+CALIBRATION_DIR  = Path(__file__).resolve().parent.parent / 'calibration'
+CALIBRATION_JSON = CALIBRATION_DIR / 'calibration_lambda_5beads_tall_rho04_new.json'
 
 
 # ---------------------------------------------------------------------------
@@ -95,14 +100,15 @@ def stream_traj_frames(traj_file, want_ts=None):
             box = {k: tuple(map(float, f.readline().split()[:2])) for k in 'xyz'}
             cols = f.readline().split()[2:]
             if want is not None and ts not in want:
-                for _ in range(n):
-                    f.readline()
+                deque(islice(f, n), maxlen=0)
                 continue
-            ti, xi, yi, zi = (cols.index(c) for c in ('type', 'x', 'y', 'z'))
-            a = np.empty((n, 4))
-            for j in range(n):
-                p = f.readline().split()
-                a[j] = (float(p[ti]), float(p[xi]), float(p[yi]), float(p[zi]))
+            # numeric columns only, so the whole frame converts in one call (2026-12-16; about twice
+            # as fast as the per-line loop it replaces)
+            a = np.fromstring(''.join(islice(f, n)), sep=' ')
+            if a.size != n * len(cols):
+                raise ValueError(f'{traj_file}: frame {ts} is truncated or not numeric '
+                                 f'({a.size} values for {n} atoms x {len(cols)} columns)')
+            a = a.reshape(n, len(cols))[:, [cols.index(c) for c in ('type', 'x', 'y', 'z')]]
             out[ts] = (box, a[:, 0].astype(int), a[:, 1:])
     return out
 
@@ -272,7 +278,7 @@ def phi_voronoi_traj(traj_file, want_ts=None, verbose=True, **kw):
 # Calibration: load and apply λ(φ_p, P)
 # ---------------------------------------------------------------------------
 def load_calibration(path=None):
-    """Read calibration_lambda.json → dict with (at least) 'coeffs':
+    """Read a calibration_lambda_<network>.json (default CALIBRATION_JSON) → dict with (at least) 'coeffs':
     {'pressures','a','b'} (per-sweep-pressure quadratic coefficients),
     'per_pressure', 'raw_table', 'metadata'. Raises with a pointed message if
     the artifact has not been generated yet or uses the retired global-surface

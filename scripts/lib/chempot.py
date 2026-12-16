@@ -329,7 +329,7 @@ def profile(D, frames=None, n_blocks=10, min_cover=0.5, res_margin=3.0, poly_fra
 # ---------------------------------------------------------------------------------------------
 class PureSolvent:
     """Molar volume of the pure solvent against pressure, v_0(P), from the calibration sweep's pure-solvent boxes
-    (raw_table vf0 of scripts/calibration/calibration_lambda.json), interpolated with a monotone cubic; and the in-gel
+    (raw_table vf0 of scripts/calibration/calibration_lambda_<network>.json), interpolated with a monotone cubic; and the in-gel
     partial molar volume vbar_s(x_s, P) of the same sweep (raw_table vbar_f), as a quadratic in the solvent bead
     fraction x_s per sweep pressure, pinned to v_0(P) at x_s = 1 and interpolated linearly in P.
 

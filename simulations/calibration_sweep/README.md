@@ -29,10 +29,10 @@ identical code path as production analysis):
 
     φ_f^vor = Σ_{i∈solvent} v_i^voro / V
 
-Calibration surface, joint fit over (φ_p, P) with the exact anchor λ(0,P)=1
-(reservoir bins are NEVER shifted):
+Calibration, one quadratic per sweep pressure with the exact anchor λ(0,P)=1
+(reservoir bins are NEVER shifted); a and b are interpolated linearly in P:
 
-    λ(φ_p, P) = 1 + (a₁ + b₁P)φ_p + (a₂ + b₂P)φ_p²
+    λ(φ_p, P) = 1 + a(P)φ_p + b(P)φ_p²
 
 ΔV_mix at scale = 1 (per-loading pure-solvent companions hold EXACTLY the
 mixed box's atoms; polymer companion once per P):
@@ -48,25 +48,31 @@ is buried, nothing is hard-coded in any `.lmp` (fully `-var` driven via
 | Variable | Default | Meaning |
 |---|---|---|
 | `PRESSURES` | 0.50 … 2.00 step 0.25 | pressure grid |
-| `NF_GRID` | 10 values, 55800 → 20800 | exact solvent counts (geometric, ratio ≈ 0.896 from the base snapshot's equilibrium N_f = 55868; N_p = 104490 fixed) |
+| `NF_GRID` | 10 values, 138000 → 36000 | exact solvent counts (geometric, ratio 0.861; the folded random gel has N_p = 136200 and 140131 solvent beads at its P = 1.5 swelling equilibrium). φ_p^vor ≈ 0.44 → 0.75 at P = 1.5 |
+| `FOLD_Z` | 1 | isolate the gel in a box of its R_g height (below); 0 = bounding box, as in the 2026-08 sweep |
 | `NREPS` | 2 | NPT thermal replicas per grid point |
 | `CALIB_STEPS` / `_LOWP` | 300k / 500k (P ≤ 0.75) | NPT run length — verify convergence from the ⟨V⟩ trace, don't assume |
 | `CALIB_FRAMES`, `CALIB_DUMP_EVERY` | 5, 2000 | all-atom Voronoi frames near each run's end (engines write frames+1) |
 
-`calibration_sweep.sh` is the single source of truth for these. The config cell
-of `scripts/calibration_analysis.ipynb` restates `NF_GRID`, `N_P`, `PRESSURES`
-and the step counts and **must be updated with it** — the notebook addresses
-runs by exact filename stem, so a stale grid doesn't error, it just reports the
-mismatched loadings as missing. (Both this table and the notebook were left
-stale by the 2026-08-29 regrid; fixed 2026-08-30.)
+`calibration_sweep.sh` is the single source of truth for these.
+`scripts/calibration_analysis.ipynb` reads the grid from it (or, for a sweep of another
+network, from the `sweep_config_*.txt` written at submission), so there is nothing to keep
+in step by hand.
 
-Base snapshot (`BASE_SNAPSHOT`): the 14M-step P=1.5
-`slab_with_support_periodic` equilibration. No per-pressure slab runs — NPT
-re-equilibration at each grid P erases the snapshot's origin.
+Base snapshot (`BASE_SNAPSHOT`): the equilibrated random 10-bead wide gel
+(`final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000.data`), the
+network of the uniaxial and shear runs. No per-pressure slab runs: NPT re-equilibration at
+each grid P erases the snapshot's origin. The 2026-08 sweep used the 5-bead diamond gel
+(`…_5beads_tall_rho04_new_1.0_1.0_14000000.data`, N_f 55800 → 20800, N_p = 104490).
 
-**Before production:** set the low end of `NF_GRID` to span the max φ_p
-reached in the c0.40 `uniaxial_compression_one_pist` profiles (validation needs the
-calibration surface to cover the production range).
+**Why the gel is folded (`FOLD_Z=1`, 2026-12-16).** The calibration assigns λ to the box's mean
+composition, so the box has to be uniform. The network does not cross the z boundary, and each
+face of the random gel ends in a diffuse fringe about 12 σ thick. In a bounding box the fringes
+face each other across nearly pure solvent. `isolate_gel.py --fold-z` takes a box of the gel's
+R_g height instead (79.3 σ against 95.6 σ) and wraps the network into it, so the two fringes
+interleave: the polymer density then varies by 3 % along z instead of 43 %. Solvent beads within
+0.8 σ of folded polymer are removed, and the engine's `nve/limit` stage separates the
+interleaved chains. The notebook measures what is left of the effect (φ_p(z) and δλ per box).
 
 ## How to run (Expanse login node)
 
@@ -82,6 +88,11 @@ bash calibration_sweep.sh
 # resume from pressure index 3 (prep artifacts already on disk)
 bash calibration_sweep.sh --from 3 --skip-prep
 ```
+
+Grid points that already have a finished run (final data file and calibration dump) are
+skipped. The smoke test therefore counts toward the full sweep, and running the same command
+again after a failure submits only what is missing. Delete or rename a run folder to redo it.
+The jobs do not write to the run log (`RUN_RECORDS=0`): 287 short runs would fill its table.
 
 The one-time `[prep]` job runs `isolate_gel.py` → `adjust_solvent.py` (per
 N_f) → `split_gel.py` (per N_f; all three in `scripts/lib/`), all with skip-if-present logic, then the
@@ -109,17 +120,17 @@ one polymer companion per P. Chained batches auto-pass `--skip-prep`.
 
 ## Analysis / regenerating the calibration json
 
-`scripts/calibration_analysis.ipynb` syncs the sweep outputs to
-`flow_data_local/raw_data/calibration_sweep/` (paramiko + manifest, volmix style),
-applies the aniso gate, fits φ_f^th and λ(φ_p,P), and writes
-`scripts/calibration/calibration_lambda.json` (coefficients, covariance, full
-raw table, metadata). Re-running the notebook end-to-end regenerates the json;
-production notebooks load it via `lib/volfrac.py: load_calibration()`.
+`scripts/calibration_analysis.ipynb` (file handling in `scripts/lib/calib_sweep.py`) downloads
+the finished runs to `flow_data_local/raw_data/calibration_sweep/`, applies the aniso gate,
+fits φ_f^th and λ(φ_p,P), and writes `scripts/calibration/calibration_lambda_<network>.json`
+(coefficients, covariance, full raw table, metadata) once the sweep is complete. The analysis
+notebooks load the file that `CALIBRATION_JSON` in `lib/volfrac.py` names
+(`volfrac.load_calibration()`); change that line to move them to another network.
 
 ## Engine notes
 
-`pure_polymer.lmp` (mixed + polymer boxes) and `pure_solvent.lmp` both run the
-barostat **aniso** (2026-08) and log the full pressure tensor. The
+`pure_polymer.lmp` (mixed + polymer boxes) runs the barostat **aniso** and `pure_solvent.lmp`
+**iso** (it was aniso in the 2026-08 sweep); both log the full pressure tensor. The
 convergence gate — Pxx≈Pyy≈Pzz within CI, stable aspect ratio, off-diagonals
 flagged only — is checked in analysis, never enforced in-run. No Voronoi
 computes in any `.lmp`; no silent switch to a triclinic barostat.
