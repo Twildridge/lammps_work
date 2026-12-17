@@ -1,0 +1,26 @@
+{
+ "allocation": "1 node(s) x 128 tasks x 1 thread(s)",
+ "cluster": "expanse",
+ "commit": "commit 9a3db9e + uncommitted changes to the deck (the copy in this folder is what ran)",
+ "continuation": null,
+ "dataname": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1",
+ "deck": "calibration_sweep_smoke",
+ "deck_file": "pure_polymer.lmp",
+ "dt": 0.005,
+ "ended": "2026-12-17 11:13:46",
+ "final_data": [
+  "purepol_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1_1.0_1.0_100000.data"
+ ],
+ "input_data": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1.data",
+ "interaction": "1.0_1.0",
+ "job_id": "56560041",
+ "job_name": "calib_smoke_p2.00",
+ "nsteps": "100000",
+ "run_dir": "/home/dpollard/Documents/lammps_runs/calibration_sweep_smoke/pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1_1.0_1.0_20261217_111040",
+ "run_name": "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1_1.0_1.0_20261217_111040",
+ "started": "2026-12-17 11:10:40",
+ "status": "complete",
+ "steps_done": 121000,
+ "vars": "-var dataname isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1 -var interaction 1.0_1.0 -var epsSS 1.0 -var epsSP 1.0 -var nsteps 100000 -var oldsteps 0 -var totsteps 100000 -var wall_timeout 0 -var press_target 2.00 -var vel_seed 11111 -var prerelaxed 1 -var calib_frames 5 -var calib_dump_every 2000 -var box_freq 100 -var strains 0.1 -var strains_list 0.1 -var compressions 0.1 -var compressions_list 0.1 -var nsteps_eq 200000 -var nsteps_prod 100000",
+ "wall_seconds": 182
+}
