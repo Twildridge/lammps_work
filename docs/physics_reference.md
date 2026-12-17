@@ -4,7 +4,7 @@
 
 ## LJ units quick reference
 
-Full details are in [`lj_units_cheat_sheet.md`](../lj_units_cheat_sheet.md). Key conversions for PEG/water:
+Key conversions for PEG/water:
 
 | Quantity | Multiply LJ value by | To get |
 |----------|---------------------|--------|

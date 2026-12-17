@@ -98,7 +98,6 @@ lammps_work/                    ← This git repository
 ├── README.md                   ← Short entry point — links into docs/
 ├── simple_shear_notes.md         ← Append-only engineering decision log (gitignored) — NOT current-state; docs/ is
 ├── .gitattributes              ← Runs nbstripout on every notebook commit (see github_sync.md)
-├── lj_units_cheat_sheet.md     ← Unit conversions and parameter reference
 ├── expanse_lammps_guide.md     ← Expanse-specific setup and GitHub guide
 ├── slurm_commands_and_compiling.md  ← Cluster commands and LAMMPS build notes
 ├── slab_data_file_info.md      ← Log of every .data file that has been generated

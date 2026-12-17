@@ -97,6 +97,6 @@ Production runs on Expanse (SDSC). Pod (CNSI, UCSB) is the backup since 2026-11-
 | Scripts in `scripts/`, one line each | [scripts/README.md](scripts/README.md) |
 | What is in `archive/` and how to read old runs | [archive/README.md](archive/README.md) |
 
-Standalone notes at the repo root: [`lj_units_cheat_sheet.md`](lj_units_cheat_sheet.md), [`expanse_lammps_guide.md`](expanse_lammps_guide.md), [`slurm_commands_and_compiling.md`](slurm_commands_and_compiling.md), [`slab_data_file_info.md`](slab_data_file_info.md), [`simple_shear_notes.md`](simple_shear_notes.md). The plan for the random 10-bead gel is in [docs/random10_gel_plan.md](docs/random10_gel_plan.md).
+Standalone notes at the repo root: [`expanse_lammps_guide.md`](expanse_lammps_guide.md), [`slurm_commands_and_compiling.md`](slurm_commands_and_compiling.md), [`slab_data_file_info.md`](slab_data_file_info.md), [`simple_shear_notes.md`](simple_shear_notes.md). The plan for the random 10-bead gel is in [docs/random10_gel_plan.md](docs/random10_gel_plan.md).
 
 The history of changes is in the git log. For questions, contact Dylan Pollard (pollard@ucsb.edu).
