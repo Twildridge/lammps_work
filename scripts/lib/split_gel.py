@@ -312,6 +312,15 @@ def split_gel(input_path, output_stem=None, polymer_stem=None, solvent_stem=None
     # (CV_PERCENTILE=0 by default → no trim, box = exact atom extent)
     poly_atoms_raw, poly_box = trim_to_cv(poly_atoms_raw, cv_percentile, "polymer")
     poly_box = _pad_box(poly_box, PBC_CLEARANCE)   # PBC-safe init gap
+    # A direction that bonds cross keeps the input box: any other length stretches every
+    # crossing bond by the difference (2026-12-17; the padding alone added 1 sigma).
+    pos = {a['id']: a for a in poly_atoms_raw}
+    for d in 'xyz':
+        L = header[f'{d}hi'] - header[f'{d}lo']
+        if any(b['atom1'] in pos and b['atom2'] in pos
+               and abs(pos[b['atom1']][d] - pos[b['atom2']][d]) > L / 2 for b in bonds):
+            poly_box[f'{d}lo'], poly_box[f'{d}hi'] = header[f'{d}lo'], header[f'{d}hi']
+            print(f"  {d}: bonds cross the boundary — input box kept ({L:.3f})")
 
     poly_ids_old    = {a['id'] for a in poly_atoms_raw}
     poly_bonds_raw  = [b for b in bonds

@@ -382,9 +382,9 @@ def aniso_gate(steps, ptens, lx, ly, lz, tail_frac=0.5,
         passed = False
         flags.append(f'normal-stress anisotropy {100*span:.1f}% > {100*normal_tol:.0f}%')
 
-    m  = min(len(lx), n)
-    ax = (lx[:m] / lz[:m])[int(m * (1 - tail_frac)):]
-    ay = (ly[:m] / lz[:m])[int(m * (1 - tail_frac)):]
+    m  = int(len(lx) * (1 - tail_frac))      # the box file has its own cadence (denser since 2026-12-17)
+    ax = (lx / lz)[m:]
+    ay = (ly / lz)[m:]
     for name, a in (('lx/lz', ax), ('ly/lz', ay)):
         drift = np.ptp(a) / a.mean()
         if drift > aspect_tol:

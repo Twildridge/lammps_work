@@ -1,7 +1,6 @@
 # calibration_sweep — calibrated solvent volume-fraction pipeline
 
-**Supersedes `volmix_sweep` (archived in `lammps_work/archive/`); the SLURM
-chaining / manifest / resume machinery is inherited from it.** This sweep
+**Supersedes `volmix_sweep` (archived in `lammps_work/archive/`).** This sweep
 measures partial molecular volumes and the Voronoi→thermodynamic calibration
 λ(φ_p, P) from homogeneous periodic-gel NPT runs; ΔV_mix(P) over the full
 pressure range is a by-product with fit-based error bars.
@@ -52,6 +51,7 @@ is buried, nothing is hard-coded in any `.lmp` (fully `-var` driven via
 | `FOLD_Z` | 1 | isolate the gel in a box of its R_g height (below); 0 = bounding box, as in the 2026-08 sweep |
 | `NREPS` | 2 | NPT thermal replicas per grid point |
 | `CALIB_STEPS` / `_LOWP` | 300k / 500k (P ≤ 0.75) | NPT run length — verify convergence from the ⟨V⟩ trace, don't assume |
+| `BOX_FREQ` | 100 | steps between rows of `box_dimensions_*.dat`, the trace ⟨V⟩ is averaged from. At the old 10000 ⟨V⟩ rested on ~30 snapshots and was 4–8× noisier than the run allows |
 | `CALIB_FRAMES`, `CALIB_DUMP_EVERY` | 5, 2000 | all-atom Voronoi frames near each run's end (engines write frames+1) |
 
 `calibration_sweep.sh` is the single source of truth for these.
@@ -71,52 +71,54 @@ face of the random gel ends in a diffuse fringe about 12 σ thick. In a bounding
 face each other across nearly pure solvent. `isolate_gel.py --fold-z` takes a box of the gel's
 R_g height instead (79.3 σ against 95.6 σ) and wraps the network into it, so the two fringes
 interleave: the polymer density then varies by 3 % along z instead of 43 %. Solvent beads within
-0.8 σ of folded polymer are removed, and the engine's `nve/limit` stage separates the
-interleaved chains. The notebook measures what is left of the effect (φ_p(z) and δλ per box).
+0.8 σ of folded polymer are removed. About 1100 pairs of interleaved polymer beads still start
+closer than 0.8 σ (down to 0.04 σ); the soft push-off of `pure_polymer.lmp` (Stage 0b, on with
+`PRERELAXED=1`) separates them with the FENE bonds intact. Without it the bonds were dragged to
+1.87 σ, with thousands of "FENE bond too long" warnings (runs of 2026-12-17, set aside in
+`superseded_20261217/`). A log should show none now. The notebook measures what is left of the effect (φ_p(z) and δλ per box).
 
 ## How to run (Expanse login node)
 
 ```bash
 cd ~/Documents/lammps_work/simulations/calibration_sweep
 
-# smoke test: ONE pressure (prep + 41 runs), no auto-chaining
-bash calibration_sweep.sh --only 1.5
-
-# full sweep (7 pressures, auto-chained one pressure per batch)
-bash calibration_sweep.sh
-
-# resume from pressure index 3 (prep artifacts already on disk)
-bash calibration_sweep.sh --from 3 --skip-prep
+bash calibration_sweep.sh --smoke      # about 15 min on the debug partition: 5 short simulations at P = 2.00
+bash calibration_sweep.sh --only 1.5   # one pressure (repeat --only for more)
+bash calibration_sweep.sh              # every pressure
+bash calibration_sweep.sh --dry-run    # write the job scripts, submit nothing
 ```
 
-Grid points that already have a finished run (final data file and calibration dump) are
-skipped. The smoke test therefore counts toward the full sweep, and running the same command
-again after a failure submits only what is missing. Delete or rename a run folder to redo it.
-The jobs do not write to the run log (`RUN_RECORDS=0`): 287 short runs would fill its table.
+**One job per pressure** (since 2026-12-17; before, ~41 short jobs per pressure, one pressure after the
+other). Each job takes one node and runs its 41 simulations one after the other: the polymer companion,
+then for every N_f and replica the mixed box and its solvent companion. The seven jobs are submitted
+together and do not depend on each other.
 
-The one-time `[prep]` job runs `isolate_gel.py` → `adjust_solvent.py` (per
-N_f) → `split_gel.py` (per N_f; all three in `scripts/lib/`), all with skip-if-present logic, then the
-per-pressure batches run the mixed NPT + solvent companion per (N_f, rep) and
-one polymer companion per P. Chained batches auto-pass `--skip-prep`.
+The input files are made first, on the login node, in about a minute: `isolate_gel.py` →
+`adjust_solvent.py` (per N_f) → `split_gel.py` (per N_f; all three in `scripts/lib/`), each only when
+its output is missing. Delete an input file to have it rebuilt.
+
+A simulation that already finished (final data file and calibration dump) is skipped. One that fails, or
+is still going after `RUN_LIMIT_MIN`, is reported and the job moves on. So the same command fills the
+gaps after a failure. Delete or rename a run folder to redo it. The jobs do not write to the run log
+(`RUN_RECORDS=0`).
 
 ## Where outputs land
 
 - Input data: `~/Documents/lammps_data/input_data/calibration_sweep/` — the
-  isolated gel, the ten `_nf<NF>.data` loadings, their `_solvent_only` /
-  `_polymer_only` companions and `_volmix_manifest.json`, and the per-run
+  isolated gel, the ten `_nf<NF>.data` loadings, their `_solvent_only` companions, the one
+  `_polymer_only` file, and the per-run
   `..._pstar<P>_rep<R>.data` symlinks `run_lammps.sh` resolves. Only the base
   snapshot (`BASE_SNAPSHOT`) is read from the top-level `input_data/`. The deck
   exports `LAMMPS_INPUT_DATA_OVERRIDE` so `run_lammps.sh` looks there; prep is
   skip-if-present, so re-running the deck reuses these files rather than
   generating new ones. (Moved out of the top level 2026-11-07.)
 - Run dirs: `~/Documents/lammps_runs/calibration_sweep/<engine>_<dataname>_<interaction>_<timestamp>/`
-- Manifests: `~/Documents/lammps_runs/calibration_sweep/sweep_manifest/`
-  (`prep_*.path`, `p${P}_nf${NF}_rep${R}_{mixed,solvent}.workdir`,
-  `p${P}_polymer.workdir`, `sweep_config_<ts>.txt`)
+- Configuration of each submission: `~/Documents/lammps_runs/calibration_sweep/sweep_manifest/sweep_config_<ts>.txt`
 - Per run: `output_files/volume_data/box_dimensions_*.dat` (step lx ly lz),
   `output_files/volume_data/pressure_tensor_*.dat` (aniso-gate input),
   `traj_files/calib_*.lammpstrj` (Voronoi frames, on scratch)
-- SLURM log: `calibration_sweep_<ts>.log` in this directory
+- Logs: `calibration_sweep_<ts>/` in this directory: `calib_p<P>.log` (one line per simulation and a
+  summary), `p<P>/<run>.log` (the full output of each), `prep.log`, and the job scripts
 
 ## Analysis / regenerating the calibration json
 

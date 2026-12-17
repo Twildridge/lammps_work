@@ -46,6 +46,7 @@
 #
 # Structure:
 #   Stage 0 — Harmonic pre-relaxation (WCA + harmonic bonds, NVE/limit)
+#   Stage 0b — Soft push-off          (prerelaxed = 1 only: soft + FENE, cold, NVE/limit)
 #   Stage 1 — Gentle Langevin NVT     (WCA + FENE, NVE/limit)
 #   Stage 2 — NPT production          (single run, block-averaged output)
 #
@@ -117,6 +118,11 @@ else &
     "variable thermo_freq equal 10000" &
     "variable volume_freq equal 10000"
 
+# Cadence of box_dimensions_*.dat in the single mode (steps). The analysis averages this file, so it has
+# to be dense: at the old cadence (10000) <V> rested on ~30 snapshots and its error was 4-8x that of the
+# same run sampled every 100 steps (2026-12-17).
+variable box_freq index 100
+
 # Calibration dump: a few decorrelated all-atom frames appended AFTER the
 # production run (barostat still on), ~calib_dump_every*dt/tau apart.
 # Driver-configurable via -var; index → command line wins.
@@ -143,8 +149,9 @@ variable cont index 0
 #     carries NO Velocities section — e.g. the isolated_* files produced by
 #     isolate_gel.py for the calibration sweep. Bonds are already at FENE
 #     scale, so Stage 0's harmonic pre-relax is skipped, but velocities are
-#     still seeded from ${vel_seed} and Stage 1's gentle ramp still runs, so
-#     the run follows exactly the same path a fresh one does from that point.
+#     still seeded from ${vel_seed} and Stage 1's gentle ramp still runs.
+#     Instead of Stage 0 a cold soft push-off runs first (Stage 0b): folding a
+#     slab gel in z (isolate_gel.py --fold-z) leaves chains on top of each other.
 #
 # Distinct from cont=1, which additionally assumes the data file HAS
 # velocities and so skips the seeding and Stage 1 as well. Setting cont=1 on a
@@ -207,7 +214,7 @@ velocity mobile create ${t_seed} ${vel_seed} mom yes rot no
 # prerelaxed=1: bonds already sit at FENE scale, so the harmonic expansion is
 # not just unnecessary but actively wrong — it re-relaxes an equilibrated
 # network under a different bond style.
-if "${prerelaxed} == 1" then "jump SELF label_skip_stage0"
+if "${prerelaxed} == 1" then "jump SELF label_pushoff"
 # the sweep reads a relaxed FENE configuration and never runs the pre-relaxation
 if "${phase_sweep} == 1" then "jump SELF label_skip_stage0"
 
@@ -233,6 +240,48 @@ timestep ${timestep_gentle}
 run 10000
 unfix pre
 unfix lang
+jump SELF label_skip_stage0
+
+# =====================================================================
+#   STAGE 0b — Soft push-off (prerelaxed = 1; 2026-12-17)
+#
+#   A folded gel starts with non-bonded beads down to 0.04σ apart. Under WCA
+#   their force (~1e19) beats any bond force: the beads ran apart at the
+#   nve/limit cap and dragged their FENE bonds to 1.87σ, far enough for chains
+#   to cross. Here the repulsion is a cosine, A*(1 + cos(pi*r/rc)), whose force
+#   is bounded by pi*A/rc, and A grows slowly, so the FENE bonds stay short.
+#   Kept cold (T = 0.01, strongly damped): only the overlapping beads move,
+#   the rest of the network keeps its configuration and its entanglements.
+# =====================================================================
+label label_pushoff
+variable push_steps index 10000
+variable push_a0    index 2.0
+variable push_a1    index 60.0
+
+pair_style soft 1.122
+pair_coeff * * ${push_a0}
+bond_style fene
+bond_coeff 1 30.0 1.5 1.0 1.0
+
+variable push_a equal ramp(${push_a0},${push_a1})
+fix pushramp all adapt 10 pair soft a * * v_push_a
+fix pre  mobile nve/limit 0.01
+fix lang mobile langevin 0.01 0.01 0.1 ${vel_seed}
+
+compute push_b all bond/local dist
+compute push_bmax all reduce max c_push_b inputs local
+thermo_style custom step temp pe ke press c_push_bmax
+thermo 500
+timestep ${timestep_gentle}
+run ${push_steps}
+print ">>> push-off done: longest bond $(c_push_bmax:%.3f) sigma"
+unfix pushramp
+unfix pre
+unfix lang
+thermo_style custom step temp pe ke etotal press vol lx ly lz
+thermo ${thermo_freq}
+uncompute push_bmax
+uncompute push_b
 
 label label_skip_stage0
 
@@ -290,7 +339,7 @@ fix 1 mobile npt temp ${temp_target} ${temp_target} ${tdamp} &
     aniso ${press_target} ${press_target} ${pdamp}
 timestep ${timestep_prod}
 
-fix box_out all print ${volume_freq} "$(step) $(lx) $(ly) $(lz)" &
+fix box_out all print ${box_freq} "$(step) $(lx) $(ly) $(lz)" &
     file output_files/volume_data/box_dimensions_${dataname}_${interaction}_${totsteps}.dat &
     screen no title "# step lx ly lz"
 

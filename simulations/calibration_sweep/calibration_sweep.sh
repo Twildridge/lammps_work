@@ -1,72 +1,48 @@
 #!/usr/bin/env bash
 # =============================================================================
-# calibration_sweep.sh
+# calibration_sweep.sh -- submit the volume-fraction CALIBRATION sweep, one job per pressure
 # =============================================================================
-# Submits the chained SLURM pipeline for the volume-fraction CALIBRATION sweep
-# (2026-08 plan). Supersedes volmix_sweep.sh (archived in lammps_work/archive/;
-# its sbatch-chaining / manifest / resume machinery is inherited verbatim).
+# Physics: homogeneous periodic mixed-gel NPT runs over a fixed composition grid (N_f set
+# DIRECTLY by adjust_solvent.py, identical composition coverage at every P) x a pressure
+# grid. Analysis fits ln<V> vs ln N_f per P -> phi_f^th = dln<V>/dln N_f, partial molar
+# volumes, and the Voronoi calibration lambda(phi_p, P). dV_mix(P) falls out per grid point
+# via the scale=1 convention (per-loading pure-solvent companions hold EXACTLY the mixed
+# box's atoms).
 #
-# Physics: homogeneous periodic mixed-gel NPT runs over a fixed composition
-# grid (N_f set DIRECTLY by adjust_solvent.py — identical composition coverage
-# at every P) × a pressure grid. Analysis fits ln<V> vs ln N_f per P →
-# φ_f^th = ∂ln<V>/∂ln N_f, partial molar volumes, and the Voronoi calibration
-# λ(φ_p, P). ΔV_mix(P) falls out per grid point via the scale=1 convention
-# (per-loading pure-solvent companions hold EXACTLY the mixed box's atoms).
+# What it does (one job per pressure since 2026-12-17; before, ~41 jobs per pressure, chained):
+#   1. prep, here on the login node, about a minute, only what is missing:
+#        isolate_gel.py    BASE_SNAPSHOT -> ISOLATED_STEM.data
+#        adjust_solvent.py -> ISOLATED_STEM_nf<NF>.data              for every NF
+#        split_gel.py      -> ..._nf<NF>_solvent_only.data, ISOLATED_STEM_polymer_only.data
+#   2. one 1-node job per pressure, all submitted at once and independent of each other. The
+#      job runs its 41 simulations one after the other on the whole node:
+#        pure polymer once (N_p does not depend on the loading), then for every NF and replica
+#        the mixed box (pure_polymer deck, aniso) and its pure-solvent companion.
 #
-# Pipeline:
-#   [prep] (ONCE, not per pressure; skipped with --skip-prep)
-#       isolate_gel.py    BASE_SNAPSHOT → ISOLATED_STEM.data   (skip if exists)
-#       for NF in NF_GRID:
-#           adjust_solvent.py → ISOLATED_STEM_nf${NF}.data      (skip if exists)
-#           split_gel.py      → ..._nf${NF}_solvent_only.data   (+ polymer_only)
-#   per pressure P (chained, WINDOW pressures per batch):
-#       pure_polymer companion (ONCE per P — N_p is loading-independent)
-#       for NF in NF_GRID: for rep in 1..NREPS:
-#           mixed NPT      (pure_polymer engine, aniso)   concurrent
-#           pure_solvent companion (same N_f)             concurrent
-#
-# Naming convention:
-#   Isolated stem:     isolated_<BASE_SNAPSHOT stem without final_config_>
-#   Loading file:      ${ISOLATED_STEM}_nf${NF}.data
-#   NPT run dataname:  ${ISOLATED_STEM}_nf${NF}_pstar${P}_rep${rep}   (symlink
-#                      in INPUT_DATA_DIR; pure companions analogous)
-#   INPUT_DATA_DIR:    ~/Documents/lammps_data/input_data/calibration_sweep/
-#                      (all prep artifacts + run symlinks; only the base
-#                      snapshot is read from the top-level input_data/)
-#   Manifest keys:     prep_isolated.path
-#                      prep_nf${NF}.path
-#                      p${P}_polymer.workdir
-#                      p${P}_nf${NF}_rep${rep}_mixed.workdir
-#                      p${P}_nf${NF}_rep${rep}_solvent.workdir
-#
-# Queue discipline (64-job MaxSubmitJobsPerAccount on the `normal` QOS):
-#   - WINDOW=1 and the next-batch launcher depends (afterany) on EVERY job of
-#     the current batch, so only one pressure's ~42 jobs are ever queued.
-#   - All dependent jobs are submitted --kill-on-invalid-dep=yes, so a failed
-#     prep cancels its dependents instead of parking them in
-#     DependencyNeverSatisfied where they would silently eat the submit quota.
-#   - A pre-flight scancels any calibration jobs already stranded that way.
+# A simulation that already finished is skipped, when the job gets to it. One that fails or hangs
+# (RUN_LIMIT_MIN) is reported and the job goes on. So the same command fills the gaps after any
+# failure; a pressure whose job is still queued or running is not submitted twice.
 #
 # Usage:
-#   bash calibration_sweep.sh                  # full sweep from the first pressure
-#   bash calibration_sweep.sh --only 1.5       # single-pressure smoke test
-#   bash calibration_sweep.sh --from 3         # resume from pressure index 3
-#   bash calibration_sweep.sh --skip-prep      # prep artifacts already exist
+#   bash calibration_sweep.sh                     # every pressure
+#   bash calibration_sweep.sh --only 1.5          # one pressure (repeat --only for more)
+#   bash calibration_sweep.sh --smoke             # short test on the debug partition (below)
+#   bash calibration_sweep.sh --dry-run [...]     # write the job scripts, submit nothing
 #
-# SLURM logs → simulations/calibration_sweep/calibration_sweep_YYYYMMDD_HHMMSS/
-#              one file per job (calib_prep.log, cpol_p<P>.log,
-#              cmix_p<P>_nf<NF>_r<rep>.log, csol_..., calib_launch_from<i>.log).
-#              A whole chained sweep shares one directory: the launcher passes
-#              it down through CALIB_SWEEP_LOG_DIR.
-# Input data → ~/Documents/lammps_data/input_data/calibration_sweep/
-# Run data   → ~/Documents/lammps_runs/calibration_sweep/
-# Manifests  → ~/Documents/lammps_runs/calibration_sweep/sweep_manifest/
+# --smoke: the fullest and the driest loading, one replica, SMOKE_STEPS steps, at --only (default:
+# the highest pressure). Same job script; its runs go to lammps_runs/calibration_sweep_smoke/.
+#
+# Logs       -> simulations/calibration_sweep/calibration_sweep_<stamp>/
+#               calib_p<P>.log (one line per simulation, summary at the end) and p<P>/<run>.log
+# Input data -> ~/Documents/lammps_data/input_data/calibration_sweep/
+# Run data   -> ~/Documents/lammps_runs/calibration_sweep/
+# Config     -> ~/Documents/lammps_runs/calibration_sweep/sweep_manifest/sweep_config_<stamp>.txt
 # =============================================================================
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_DIR="$(cd "${SCRIPT_DIR}/../../scripts" 2>/dev/null && pwd || echo "${SCRIPT_DIR}")"
+SCRIPTS_DIR="$(cd "${SCRIPT_DIR}/../../scripts" && pwd)"
 
 # =============================================================================
 # GRIDS AND COUNTS — everything a sweep is made of lives HERE, nothing is
@@ -106,6 +82,10 @@ CALIB_STEPS=300000        # P above LOWP_MAX
 CALIB_STEPS_LOWP=500000   # P at or below LOWP_MAX (slower V relaxation)
 LOWP_MAX=0.75
 
+# Cadence (steps) of the box-size trace the notebook averages. Dense on purpose: sampled every
+# 10000 steps (before 2026-12-17), <V> rested on ~30 snapshots and was 4-8x noisier.
+BOX_FREQ=100
+
 # Calibration dump: engines write CALIB_FRAMES+1 all-atom frames near the run
 # end, CALIB_DUMP_EVERY steps apart (Voronoi input; exported to run_lammps.sh).
 CALIB_FRAMES=5
@@ -115,538 +95,219 @@ CALIB_DUMP_EVERY=2000
 INTERACTION="1.0_1.0"
 PURE_INTERACTION="1.0_0.0"
 
-# Pressures per submission batch (auto-chained launcher submits the next batch).
-# Keep at 1: the launcher waits for EVERY job of the current batch to terminate
-# before submitting the next, so at most one pressure's jobs (plus the launcher)
-# sit in the queue at a time. Raising it multiplies the queued job count by the
-# same factor and will trip the 64-job MaxSubmitJobsPerAccount limit.
-WINDOW=1
+# ---- the jobs ----
+ACCOUNT=csb197
+NTASKS=128
+# Job limits. One pressure takes about 3.5 h (5.5 h at P <= LOWP_MAX), from the run times of 2026-12-17.
+JOB_TIME=06:00:00
+JOB_TIME_LOWP=09:00:00
+# One simulation takes 3-13 min; one still going after RUN_LIMIT_MIN is hung and is stopped.
+RUN_LIMIT_MIN=40
+SMOKE_STEPS=100000
 
 # =============================================================================
 
-LAMMPS_DATA="$HOME/Documents/lammps_data"
-LAMMPS_RUNS="$HOME/Documents/lammps_runs"
-# Base snapshot lives in the shared top-level input_data/. Everything this
-# deck generates (isolated gel, per-N_f loadings, split companions, manifests,
-# per-run symlinks) lives in its own subfolder so the top-level input_data/
-# stays browsable; run_lammps.sh is pointed there via LAMMPS_INPUT_DATA_OVERRIDE
-# (exported next to LAMMPS_RUNS_OVERRIDE in every job heredoc). (2026-11-07)
-SLAB_DATA_DIR="${LAMMPS_DATA}/input_data"
-INPUT_DATA_DIR="${LAMMPS_DATA}/input_data/calibration_sweep"
-
-CALIB_RUNS="${LAMMPS_RUNS}/calibration_sweep"
-MANIFEST_DIR="${CALIB_RUNS}/sweep_manifest"
-LOG_DIR="${SCRIPT_DIR}"
-
-mkdir -p "$CALIB_RUNS" "$MANIFEST_DIR" "$INPUT_DATA_DIR"
-
-SWEEP_TS="$(date +%Y%m%d_%H%M%S)"
-
-# One log FILE PER JOB, in one directory per sweep. Every job used to share a
-# single --output path; SLURM opens that file per job without O_APPEND, so ~42
-# concurrent jobs wrote at independent offsets and overwrote each other, leaving
-# a NUL-riddled binary in which only the last writer's output survived. That is
-# what hid 21 crashed runs. Distinct paths make each job's log complete and
-# greppable, and `file` no longer reports the result as `data`.
-#
-# CALIB_SWEEP_LOG_DIR is inherited from the launcher so an auto-chained sweep
-# keeps every pressure's logs together instead of starting a new directory.
-SWEEP_LOG_DIR="${CALIB_SWEEP_LOG_DIR:-${LOG_DIR}/calibration_sweep_${SWEEP_TS}}"
-mkdir -p "$SWEEP_LOG_DIR"
-
-# Isolated stem derived from the snapshot name (final_config_X.data → isolated_X)
-ISOLATED_STEM="isolated_${BASE_SNAPSHOT#final_config_}"
-ISOLATED_STEM="${ISOLATED_STEM%.data}"
-
-FOLD_ARG=""
-if [ "$FOLD_Z" = "1" ]; then FOLD_ARG="--fold-z"; fi
-
-if ! command -v sbatch &>/dev/null; then
-    echo "ERROR: sbatch not found. Are you on the Expanse login node?"
-    exit 1
-fi
-
-# Cancel a dependent job as soon as its dependency becomes unsatisfiable rather
-# than leaving it PENDING/DependencyNeverSatisfied, where it counts against the
-# 64-job MaxSubmitJobsPerAccount limit until canceled by hand.
-KILL_DEAD_DEP="--kill-on-invalid-dep=yes"
-
-# sbatch wrapper with retry. Slurm counts a canceled job against MaxSubmitJobs
-# until MinJobAge elapses (300 s here), so resubmitting straight after a scancel
-# can bounce off the 64-job limit part-way through a batch. Under `set -e` that
-# aborted the script mid-loop and left a partial batch with no launcher and no
-# per-loading resume path. Retrying rides out the purge window instead.
-SUBMIT_RETRIES=10
-SUBMIT_BACKOFF=60
-submit() {
-    local out attempt=1
-    while true; do
-        if out=$(sbatch --parsable "$@" 2>&1); then printf '%s' "$out"; return 0; fi
-        if [ "$attempt" -ge "$SUBMIT_RETRIES" ]; then
-            echo "ERROR: sbatch failed after ${attempt} attempts: ${out}" >&2
-            return 1
-        fi
-        echo "  sbatch rejected (attempt ${attempt}/${SUBMIT_RETRIES}), retrying in ${SUBMIT_BACKOFF}s: ${out}" >&2
-        sleep "$SUBMIT_BACKOFF"
-        attempt=$((attempt + 1))
-    done
-}
-
-# Pre-flight: sweep up any already-stranded jobs from an earlier run (submitted
-# before KILL_DEAD_DEP, or orphaned some other way). Scoped to this sweep's own
-# job names in exactly the DependencyNeverSatisfied state — nothing else.
-STRANDED=$(squeue -u "${USER:-$(whoami)}" -h -o "%i|%j|%r" 2>/dev/null \
-           | awk -F'|' '$3 == "DependencyNeverSatisfied" && $2 ~ /^(calib_prep|calib_launch|cpol_|cmix_|csol_)/ {print $1}' \
-           | tr '\n' ' ')
-if [ -n "${STRANDED// /}" ]; then
-    echo ">>> clearing $(echo $STRANDED | wc -w) stranded calibration job(s): ${STRANDED}"
-    scancel $STRANDED || true
-fi
-
-# run_done <engine> <run dataname> <interaction> <nsteps>: true when a finished run of
-# this grid point is on disk (final data file and calibration dump). Finished points are
-# not submitted again, so the --only test counts toward the full sweep and rerunning
-# the same command fills only the gaps.
-run_done() {
-    local d
-    for d in "${CALIB_RUNS}/$1_$2_$3_"*/; do
-        if compgen -G "${d}data_files/pure*_$2_$3_$4.data" >/dev/null \
-           && [ -s "${d}traj_files/calib_$2_$3_$4.lammpstrj" ]; then return 0; fi
-    done
-    return 1
-}
-
-# Parse arguments
-FROM=0
-SKIP_PREP=0
-ONLY=""
+ONLY=(); SMOKE=0; DRY=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --from)      FROM="$2"; shift 2 ;;
-        --skip-prep) SKIP_PREP=1; shift ;;
-        --only)      ONLY="$2"; shift 2 ;;
-        *) echo "Unknown argument: $1"; exit 1 ;;
+        --only)    ONLY+=("${2:?--only needs a pressure}"); shift 2 ;;
+        --smoke)   SMOKE=1; shift ;;
+        --dry-run) DRY=1; shift ;;
+        *) echo "Unknown argument: $1 (--only P | --smoke | --dry-run)"; exit 1 ;;
     esac
 done
 
-if [ -n "$ONLY" ]; then
-    # use the grid's own spelling (1.5 -> 1.50): it is part of every file name
-    MATCH=""
-    for P in "${PRESSURES[@]}"; do
-        if awk -v a="$P" -v b="$ONLY" 'BEGIN{exit !(a==b)}'; then MATCH="$P"; fi
+SLAB_DATA_DIR="$HOME/Documents/lammps_data/input_data"
+INPUT_DATA_DIR="${SLAB_DATA_DIR}/calibration_sweep"
+CALIB_RUNS="$HOME/Documents/lammps_runs/calibration_sweep"
+ISOLATED_STEM="isolated_${BASE_SNAPSHOT#final_config_}"
+ISOLATED_STEM="${ISOLATED_STEM%.data}"
+SWEEP_TS="$(date +%Y%m%d_%H%M%S)"
+SWEEP_LOG_DIR="${SCRIPT_DIR}/calibration_sweep_${SWEEP_TS}"
+PARTITION=compute
+JOB_PREFIX=calib
+
+command -v sbatch >/dev/null || { echo "ERROR: sbatch not found. Are you on the Expanse login node?"; exit 1; }
+
+# The grid's own spelling of a pressure (1.5 -> 1.50): it is part of every file name.
+SELECTED=("${PRESSURES[@]}")
+if [ "${#ONLY[@]}" -gt 0 ]; then
+    SELECTED=()
+    for want in "${ONLY[@]}"; do
+        match=""
+        for P in "${PRESSURES[@]}"; do
+            if awk -v a="$P" -v b="$want" 'BEGIN{exit !(a==b)}'; then match="$P"; fi
+        done
+        [ -n "$match" ] || { echo "ERROR: --only ${want} is not in PRESSURES (${PRESSURES[*]})"; exit 1; }
+        SELECTED+=("$match")
     done
-    if [ -z "$MATCH" ]; then echo "ERROR: --only ${ONLY} is not in PRESSURES (${PRESSURES[*]})"; exit 1; fi
-    ONLY="$MATCH"
-    PRESSURES=("$ONLY")
-    FROM=0
-    echo ">>> --only ${ONLY}: single-pressure smoke test (auto-chaining disabled)"
 fi
-
-TOTAL=${#PRESSURES[@]}
-END=$(( FROM + WINDOW ))
-if [ "$END" -gt "$TOTAL" ]; then END=$TOTAL; fi
-
-if [ "$FROM" -ge "$TOTAL" ]; then
-    echo "All pressures already submitted."
-    exit 0
+if [ "$SMOKE" = 1 ]; then
+    [ "${#ONLY[@]}" -gt 0 ] || SELECTED=("${PRESSURES[-1]}")
+    NF_GRID=("${NF_GRID[0]}" "${NF_GRID[-1]}"); NREPS=1
+    CALIB_STEPS=$SMOKE_STEPS; CALIB_STEPS_LOWP=$SMOKE_STEPS
+    CALIB_RUNS="${CALIB_RUNS}_smoke"; PARTITION=debug; JOB_PREFIX=calib_smoke
+    JOB_TIME=00:30:00; JOB_TIME_LOWP=00:30:00; RUN_LIMIT_MIN=10
 fi
+MANIFEST_DIR="${CALIB_RUNS}/sweep_manifest"
+mkdir -p "$INPUT_DATA_DIR" "$MANIFEST_DIR" "$SWEEP_LOG_DIR"
 
-echo "======================================"
-echo "Calibration sweep — batch submission"
-echo "Submitting indices ${FROM}–$((END-1)): ${PRESSURES[*]:$FROM:$((END-FROM))}"
-echo "Composition grid:   ${#NF_GRID[@]} loadings (${NF_GRID[0]} … ${NF_GRID[$((${#NF_GRID[@]}-1))]})"
-echo "NPT reps per point: ${NREPS}"
-echo "Runs per pressure:  $(( ${#NF_GRID[@]} * NREPS * 2 + 1 )) (mixed + solvent per point, polymer once)"
-echo "Run data  → ${CALIB_RUNS}/"
-echo "SLURM logs → ${SWEEP_LOG_DIR}/ (one file per job)"
-echo "======================================"
+# ------------------------------------------------------------------
+# prep: isolate + adjust + split, whatever is missing
+# ------------------------------------------------------------------
+prep() (
+    # numpy/scipy are not in python/3.8.12; without them isolate_gel.py would fall back to a
+    # different geometry, so the prep refuses to run without them.
+    source /etc/profile.d/modules.sh
+    module reset >/dev/null 2>&1
+    module load gcc/10.2.0 python/3.8.12 py-numpy/1.20.3/4o6jrav py-scipy/1.5.4/u7skc52
+    python3 -c "from scipy.spatial import ConvexHull, cKDTree" || { echo "ERROR: numpy/scipy unavailable"; exit 1; }
+    set -e
+    snap="${SLAB_DATA_DIR}/${BASE_SNAPSHOT}"
+    [ -f "$snap" ] || { echo "ERROR: base snapshot not found: $snap"; exit 1; }
+    # built in a scratch folder and moved, so an interrupted prep leaves no half-written file
+    tmp=$(mktemp -d "${INPUT_DATA_DIR}/.prep_XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+    iso="${INPUT_DATA_DIR}/${ISOLATED_STEM}.data"
+    fold=(); [ "$FOLD_Z" = 1 ] && fold=(--fold-z)
+    if [ ! -f "$iso" ]; then
+        python3 "${SCRIPTS_DIR}/lib/isolate_gel.py" --input "$snap" --output "$tmp/iso.data" ${fold[@]+"${fold[@]}"}
+        mv "$tmp/iso.data" "$iso"
+    fi
+    for NF in "${NF_GRID[@]}"; do
+        nf="${ISOLATED_STEM}_nf${NF}"
+        if [ ! -f "${INPUT_DATA_DIR}/${nf}.data" ]; then
+            python3 "${SCRIPTS_DIR}/lib/adjust_solvent.py" --input "$iso" --target-nf "$NF" --output "$tmp/${nf}.data" --seed 12345
+            mv "$tmp/${nf}.data" "${INPUT_DATA_DIR}/"
+        fi
+        if [ ! -f "${INPUT_DATA_DIR}/${nf}_solvent_only.data" ] || [ ! -f "${INPUT_DATA_DIR}/${ISOLATED_STEM}_polymer_only.data" ]; then
+            python3 "${SCRIPTS_DIR}/lib/split_gel.py" "${INPUT_DATA_DIR}/${nf}.data" --output-dir "$tmp"
+            mv "$tmp/${nf}_solvent_only.data" "${INPUT_DATA_DIR}/"
+            # the polymer is the same in every loading: one file serves all
+            mv "$tmp/${nf}_polymer_only.data" "${INPUT_DATA_DIR}/${ISOLATED_STEM}_polymer_only.data"
+        fi
+    done
+)
+echo "prep: $((${#NF_GRID[@]} * 2 + 2)) input files in ${INPUT_DATA_DIR}"
+set +e      # not `prep || ...`: that would switch off the set -e inside prep
+prep > "${SWEEP_LOG_DIR}/prep.log" 2>&1; PREP_RC=$?
+set -e
+[ "$PREP_RC" = 0 ] || { tail -20 "${SWEEP_LOG_DIR}/prep.log"; echo "ERROR: prep failed, nothing submitted (${SWEEP_LOG_DIR}/prep.log)"; exit 1; }
 
-# Record the sweep configuration for the analysis notebook
+# The sweep's configuration, for the analysis notebook (lib/calib_sweep.py reads these lines)
 {
     echo "date        ${SWEEP_TS}"
     echo "snapshot    ${BASE_SNAPSHOT}"
     echo "isolated    ${ISOLATED_STEM}"
     echo "fold_z      ${FOLD_Z}"
-    echo "pressures   ${PRESSURES[*]}"
+    echo "pressures   ${SELECTED[*]}"
     echo "nf_grid     ${NF_GRID[*]}"
     echo "nreps       ${NREPS}"
     echo "steps       ${CALIB_STEPS} (lowP ${CALIB_STEPS_LOWP} at P<=${LOWP_MAX})"
     echo "interaction ${INTERACTION} / ${PURE_INTERACTION}"
     echo "calib_dump  ${CALIB_FRAMES}+1 frames every ${CALIB_DUMP_EVERY}"
+    echo "box_freq    ${BOX_FREQ}"
 } > "${MANIFEST_DIR}/sweep_config_${SWEEP_TS}.txt"
 
 # ------------------------------------------------------------------
-# [prep] isolate + adjust + split (ONCE for the whole sweep)
+# one job per pressure
 # ------------------------------------------------------------------
-PREP_DEP=""
-if [ "$SKIP_PREP" = "1" ]; then
-    prep_ok=1
-    for NF in "${NF_GRID[@]}"; do
-        for f in "${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF}.data" \
-                 "${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF}_solvent_only.data"; do
-            if [ ! -f "$f" ]; then
-                echo "ERROR: --skip-prep set but prep artifact not found: $f"
-                prep_ok=0
-            fi
-        done
-    done
-    if [ ! -f "${INPUT_DATA_DIR}/${ISOLATED_STEM}_polymer_only.data" ]; then
-        echo "ERROR: --skip-prep set but polymer_only not found"
-        prep_ok=0
-    fi
-    if [ "$prep_ok" = "0" ]; then exit 1; fi
-    echo "prep: --skip-prep: all $(( ${#NF_GRID[@]} * 2 + 1 )) artifacts found"
-else
-    PREP_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_prep_XXXXXX.batch")
-    cat > "$PREP_BATCH" << HEREDOC
+QUEUED=$(squeue -u "${USER:-$(whoami)}" -h -o %j 2>/dev/null || true)
+NSIM=$(( ${#NF_GRID[@]} * NREPS * 2 + 1 ))
+for P in "${SELECTED[@]}"; do
+    JOB="${JOB_PREFIX}_p${P}"
+    if grep -qx "$JOB" <<< "$QUEUED"; then echo "P=${P}: ${JOB} is already queued or running, not submitted again"; continue; fi
+    LOWP=$(awk -v p="$P" -v lo="$LOWP_MAX" 'BEGIN{print (p<=lo)?1:0}')
+    if [ "$LOWP" = 1 ]; then NSTEPS=$CALIB_STEPS_LOWP; T=$JOB_TIME_LOWP; else NSTEPS=$CALIB_STEPS; T=$JOB_TIME; fi
+    BATCH="${SWEEP_LOG_DIR}/${JOB}.batch"
+    mkdir -p "${SWEEP_LOG_DIR}/p${P}"
+    {
+        cat << HEREDOC
 #!/usr/bin/env bash
-#SBATCH --job-name=calib_prep
-#SBATCH --partition=compute
-#SBATCH --account=csb197
+#SBATCH --job-name=${JOB}
+#SBATCH --partition=${PARTITION}
+#SBATCH --account=${ACCOUNT}
 #SBATCH --nodes=1
-#SBATCH --ntasks-per-node=1
+#SBATCH --ntasks-per-node=${NTASKS}
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=16G
-#SBATCH --time=1:00:00
-#SBATCH --output=${SWEEP_LOG_DIR}/calib_prep.log
+#SBATCH --mem=0
+#SBATCH --time=${T}
+#SBATCH --output=${SWEEP_LOG_DIR}/${JOB}.log
+# Written by calibration_sweep.sh ${SWEEP_TS}
 
-set -euo pipefail
-module reset
-module load gcc/10.2.0
-module load python/3.8.12
-# numpy/scipy are NOT in python/3.8.12 — without them isolate_gel.py silently
-# skips the PBC unwrap and the rotation (falling back to an axis-aligned
-# bounding box) and adjust_solvent.py loses its cKDTree distance checks, which
-# changes N_p. These are the only builds in the gcc/10.2.0 + python/3.8.12 tree.
-module load py-numpy/1.20.3/4o6jrav
-module load py-scipy/1.5.4/u7skc52
+P="${P}"; NSTEPS=${NSTEPS}; NREPS=${NREPS}; NF_GRID=(${NF_GRID[*]})
+STEM="${ISOLATED_STEM}"; MIX="${INTERACTION}"; PURE="${PURE_INTERACTION}"
+CALIB_INPUT="${INPUT_DATA_DIR}"; CALIB_RUNS="${CALIB_RUNS}"
+RUN_LAMMPS="${SCRIPTS_DIR}/run_lammps.sh"; SITE="${SCRIPTS_DIR}/lib/site.sh"
+LOGS="${SWEEP_LOG_DIR}/p${P}"; RUN_LIMIT_MIN=${RUN_LIMIT_MIN}
+export CALIB_FRAMES=${CALIB_FRAMES} CALIB_DUMP_EVERY=${CALIB_DUMP_EVERY} BOX_FREQ=${BOX_FREQ}
+HEREDOC
+        cat << 'HEREDOC'
 
-echo ""; echo "====== calib_prep | \$(date) | \$(hostname) ======"
+set -uo pipefail                        # no -e: a failed simulation must not end the job
+source "$SITE"; set_job_end_time; mpi_env; load_lammps_modules
+export LAMMPS_RUNS_OVERRIDE="$CALIB_RUNS" LAMMPS_INPUT_DATA_OVERRIDE="$CALIB_INPUT"
+export RUN_RECORDS=0                    # short runs: keep them out of the run log
+export LAMMPS_BATCH_SYNCED=1            # no git pull between the simulations of one sweep
+JOB_END=${SLURM_JOB_END_TIME:-$(( $(date +%s) + 86400 ))}
+echo "====== $SLURM_JOB_NAME | $(date) | $(hostname) | job $SLURM_JOB_ID ======"
 
-# Fail loudly rather than degrade silently: the fallback path is a valid run
-# that produces subtly different geometry, so it must never happen unnoticed.
-python3 -c "import numpy, scipy; from scipy.spatial import ConvexHull, cKDTree" || {
-    echo "ERROR: numpy/scipy unavailable — refusing to run prep on the degraded fallback path"
-    exit 1
+# a finished simulation: final data file and calibration dump on disk
+run_done() {    # <deck> <dataname> <interaction>
+    local d
+    for d in "$CALIB_RUNS/$1_$2_$3_"*/; do
+        if compgen -G "${d}data_files/pure*_$2_$3_$NSTEPS.data" >/dev/null \
+           && [ -s "${d}traj_files/calib_$2_$3_$NSTEPS.lammpstrj" ]; then return 0; fi
+    done
+    return 1
 }
 
-SNAP_FILE="${SLAB_DATA_DIR}/${BASE_SNAPSHOT}"
-ISOLATED_OUT="${INPUT_DATA_DIR}/${ISOLATED_STEM}.data"
+N_OK=0; N_SKIP=0; LONGEST=0; FAILED=(); NOT_RUN=()
+simulate() {    # <deck> <input tag> <run tag> <interaction> <seed>
+    local deck=$1 tag=$3 inter=$4 seed=$5 name="${STEM}_$3" log="$LOGS/$3.log" now t0 rc nw
+    if run_done "$deck" "$name" "$inter"; then N_SKIP=$((N_SKIP + 1)); echo "$tag: finished before, skipped"; return; fi
+    now=$(date +%s); t0=$now
+    # room for 1.5x the longest simulation so far, plus the 5 min run_lammps.sh keeps before the limit
+    if [ $(( JOB_END - now )) -lt $(( LONGEST * 3 / 2 + 360 )) ]; then
+        NOT_RUN+=("$tag"); echo "$tag: not started, the job is out of time"; return
+    fi
+    [ -e "$CALIB_INPUT/$name.data" ] || ln -sfn "$CALIB_INPUT/${STEM}_$2.data" "$CALIB_INPUT/$name.data"
+    # run_lammps.sh stops LAMMPS 5 min before SLURM_JOB_END_TIME: handing it an earlier end is the
+    # time limit of this one simulation
+    local end=$(( now + RUN_LIMIT_MIN * 60 + 300 )); [ "$end" -lt "$JOB_END" ] || end=$JOB_END
+    SLURM_JOB_END_TIME=$end bash "$RUN_LAMMPS" "$deck" "$name" "$inter" "$NSTEPS" "" "$P" "$seed" > "$log" 2>&1
+    rc=$?; now=$(( $(date +%s) - t0 ))
+    if run_done "$deck" "$name" "$inter"; then
+        N_OK=$((N_OK + 1)); [ "$now" -le "$LONGEST" ] || LONGEST=$now
+        nw=$(grep -c 'FENE bond too long' "$log")
+        echo "$tag: done in $((now / 60)) min $((now % 60)) s, FENE warnings $nw$([ $rc -eq 0 ] || echo ", post-processing exit $rc")"
+    else
+        FAILED+=("$tag"); echo "$tag: FAILED (exit $rc) after $((now / 60)) min: $(grep -m1 -i "^error" "$log" || echo "see $log")"
+    fi
+}
 
-if [ ! -f "\$SNAP_FILE" ]; then
-    echo "ERROR: base snapshot not found: \$SNAP_FILE"
+PRERELAXED=1 simulate pure_polymer polymer_only "polymer_only_pstar$P" "$PURE" 12345
+i=0
+for NF in "${NF_GRID[@]}"; do
+    for (( rep=1; rep<=NREPS; rep++ )); do
+        SEED=$(( (i * NREPS + rep) * 11111 ))
+        # the isolated gel is equilibrated (PRERELAXED): no harmonic pre-relaxation, a soft push-off instead
+        PRERELAXED=1 simulate pure_polymer "nf$NF" "nf${NF}_pstar${P}_rep$rep" "$MIX" "$SEED"
+        simulate pure_solvent "nf${NF}_solvent_only" "nf${NF}_solvent_only_pstar${P}_rep$rep" "$PURE" "$SEED"
+    done
+    i=$((i + 1))
+done
+
+echo "====== P=$P: $N_OK done, $N_SKIP finished before, ${#FAILED[@]} failed, ${#NOT_RUN[@]} not started | $(date) ======"
+if [ $(( ${#FAILED[@]} + ${#NOT_RUN[@]} )) -gt 0 ]; then
+    echo "missing: ${FAILED[*]-} ${NOT_RUN[*]-}"
+    echo "to fill the gaps, run calibration_sweep.sh again"
     exit 1
 fi
-
-# isolate (skip if present)
-if [ -f "\$ISOLATED_OUT" ]; then
-    echo "isolated file exists, skipping: \$ISOLATED_OUT"
-else
-    python3 "${SCRIPTS_DIR}/lib/isolate_gel.py" --input "\$SNAP_FILE" --output "\$ISOLATED_OUT" ${FOLD_ARG}
-fi
-echo "\$ISOLATED_OUT" > "${MANIFEST_DIR}/prep_isolated.path"
-
-# adjust + split per loading (skip-if-present per artifact)
-for NF in ${NF_GRID[*]}; do
-    NF_OUT="${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf\${NF}.data"
-    if [ -f "\$NF_OUT" ]; then
-        echo "nf\${NF}: exists, skipping adjust"
-    else
-        python3 "${SCRIPTS_DIR}/lib/adjust_solvent.py" \
-            --input "\$ISOLATED_OUT" --target-nf "\$NF" --output "\$NF_OUT" --seed 12345
-    fi
-    if [ -f "${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf\${NF}_solvent_only.data" ]; then
-        echo "nf\${NF}: solvent_only exists, skipping split"
-    else
-        python3 "${SCRIPTS_DIR}/lib/split_gel.py" "\$NF_OUT" --output-dir "${INPUT_DATA_DIR}"
-    fi
-    echo "\$NF_OUT" > "${MANIFEST_DIR}/prep_nf\${NF}.path"
+HEREDOC
+    } > "$BATCH"
+    if [ "$DRY" = 1 ]; then echo "P=${P}: ${BATCH} (${NSIM} simulations, ${T}), not submitted"; continue; fi
+    JID=$(sbatch --parsable "$BATCH")
+    echo "P=${P}: ${JOB} submitted, job ${JID} (${NSIM} simulations, ${NSTEPS} steps, limit ${T})"
 done
-
-# Canonical polymer_only (identical for every loading — N_p fixed): keep the
-# first loading's copy under the loading-independent name.
-POL_CANON="${INPUT_DATA_DIR}/${ISOLATED_STEM}_polymer_only.data"
-if [ ! -f "\$POL_CANON" ]; then
-    cp "${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF_GRID[0]}_polymer_only.data" "\$POL_CANON"
-fi
-echo "prep complete"
-HEREDOC
-
-    PREP_JID=$(submit "$PREP_BATCH")
-    echo "prep: submitted isolate+adjust+split    JID=${PREP_JID}"
-    PREP_DEP="--dependency=afterok:${PREP_JID}"
-fi
-
-# ------------------------------------------------------------------
-# Pressure loop
-# ------------------------------------------------------------------
-# Every job ID submitted in this batch — the next-batch launcher depends on all
-# of them, so the next pressure is not queued until this one has fully drained.
-BATCH_JIDS=()
-
-for (( i=FROM; i<END; i++ )); do
-    P="${PRESSURES[$i]}"
-    IS_LAST_IN_BATCH=$([ "$i" -eq "$((END-1))" ] && echo "yes" || echo "no")
-    NEXT_FROM=$END
-
-    TPN=$(awk -v p="$P" 'BEGIN{print (p>=1.6)?64:128}')
-    NSTEPS=$(awk -v p="$P" -v lo="$LOWP_MAX" -v a="$CALIB_STEPS_LOWP" -v b="$CALIB_STEPS" \
-             'BEGIN{print (p<=lo)?a:b}')
-
-    # ------------------------------------------------------------------
-    # pure_polymer companion — ONCE per pressure (N_p loading-independent)
-    # ------------------------------------------------------------------
-    POL_RUN_DATANAME="${ISOLATED_STEM}_polymer_only_pstar${P}"
-    if run_done pure_polymer "$POL_RUN_DATANAME" "$PURE_INTERACTION" "$NSTEPS"; then
-    echo "P=${P}: polymer companion already finished, skipped"
-    else
-    POL_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_pol_p${P}_XXXXXX.batch")
-    cat > "$POL_BATCH" << HEREDOC
-#!/usr/bin/env bash
-#SBATCH --job-name=cpol_p${P}
-#SBATCH --partition=compute
-#SBATCH --account=csb197
-#SBATCH --nodes=1
-#SBATCH --ntasks-per-node=${TPN}
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=0
-#SBATCH --time=5:00:00
-#SBATCH --output=${SWEEP_LOG_DIR}/cpol_p${P}.log
-
-declare -xr OMPI_UNIT='core'
-declare -xr OMPI_MCA_btl='self,vader'
-declare -xr UCX_LOG_LEVEL='ERROR'
-declare -xr UCX_TLS='self,cma,shm,rc,ud,dc'
-declare -xr UCX_NET_DEVICES='mlx5_2:1'
-declare -xir UCX_MAX_RNDV_RAILS=1
-declare -xir OMP_NUM_THREADS="\${SLURM_CPUS_PER_TASK}"
-
-# Abort the job the moment any step fails. Without this the batch body ran on
-# past a failed run_lammps.sh to the manifest write, which always succeeds, so
-# the job exited 0 and SLURM recorded a crashed run as COMPLETED with a
-# manifest pointing at an empty directory. With set -e a failed run leaves no
-# manifest entry at all, which is what the analysis notebooks should see.
-set -euo pipefail
-
-module reset
-module load gcc/10.2.0
-module load openmpi/4.1.3
-module load python/3.8.12
-
-echo ""; echo "====== cpol_p${P} | \$(date) | \$(hostname) ======"
-export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
-export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
-export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
-export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
-# The isolated_* inputs are equilibrated FENE configurations, not fresh diamond
-# lattices: skip pure_polymer's Stage 0 harmonic pre-relax, which assumes ~0.52σ
-# bonds and crashes on an already-relaxed network. Velocities are still seeded
-# per replica and Stage 1 still runs. Solvent companions do NOT set this.
-export PRERELAXED=1
-
-POL_SRC="${INPUT_DATA_DIR}/${ISOLATED_STEM}_polymer_only.data"
-POL_LNK="${INPUT_DATA_DIR}/${POL_RUN_DATANAME}.data"
-if [ ! -f "\$POL_SRC" ]; then echo "ERROR: polymer_only not found: \$POL_SRC"; exit 1; fi
-[ -e "\$POL_LNK" ] || ln -s "\$POL_SRC" "\$POL_LNK"
-
-bash "${SCRIPTS_DIR}/run_lammps.sh" "pure_polymer" "${POL_RUN_DATANAME}" "${PURE_INTERACTION}" \
-    "${NSTEPS}" "" "${P}" "12345"
-
-WORK_DIR=\$(ls -dt "${CALIB_RUNS}/pure_polymer_${POL_RUN_DATANAME}_${PURE_INTERACTION}_"* 2>/dev/null | head -1)
-echo "\$WORK_DIR" > "${MANIFEST_DIR}/p${P}_polymer.workdir"
-HEREDOC
-
-    POL_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$POL_BATCH")
-    echo "P=${P}: submitted polymer companion   JID=${POL_JID}  (dep: ${PREP_DEP:-none})"
-    BATCH_JIDS+=("$POL_JID")
-    fi
-
-    # ------------------------------------------------------------------
-    # Loading × replica loop — mixed + solvent companion, all concurrent
-    # ------------------------------------------------------------------
-    NF_IDX=0
-    for NF in "${NF_GRID[@]}"; do
-    for (( rep=1; rep<=NREPS; rep++ )); do
-
-    VEL_SEED=$(( (NF_IDX*NREPS + rep) * 11111 ))
-
-    MIX_RUN_DATANAME="${ISOLATED_STEM}_nf${NF}_pstar${P}_rep${rep}"
-    SOL_RUN_DATANAME="${ISOLATED_STEM}_nf${NF}_solvent_only_pstar${P}_rep${rep}"
-
-    # ---- mixed NPT (pure_polymer engine, aniso) ----
-    if run_done pure_polymer "$MIX_RUN_DATANAME" "$INTERACTION" "$NSTEPS"; then
-    echo "P=${P} nf=${NF} rep=${rep}: mixed NPT already finished, skipped"
-    else
-    MIX_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_mix_p${P}_nf${NF}_r${rep}_XXXXXX.batch")
-    cat > "$MIX_BATCH" << HEREDOC
-#!/usr/bin/env bash
-#SBATCH --job-name=cmix_p${P}_nf${NF}_r${rep}
-#SBATCH --partition=compute
-#SBATCH --account=csb197
-#SBATCH --nodes=1
-#SBATCH --ntasks-per-node=${TPN}
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=0
-#SBATCH --time=5:00:00
-#SBATCH --output=${SWEEP_LOG_DIR}/cmix_p${P}_nf${NF}_r${rep}.log
-
-declare -xr OMPI_UNIT='core'
-declare -xr OMPI_MCA_btl='self,vader'
-declare -xr UCX_LOG_LEVEL='ERROR'
-declare -xr UCX_TLS='self,cma,shm,rc,ud,dc'
-declare -xr UCX_NET_DEVICES='mlx5_2:1'
-declare -xir UCX_MAX_RNDV_RAILS=1
-declare -xir OMP_NUM_THREADS="\${SLURM_CPUS_PER_TASK}"
-
-# Abort the job the moment any step fails. Without this the batch body ran on
-# past a failed run_lammps.sh to the manifest write, which always succeeds, so
-# the job exited 0 and SLURM recorded a crashed run as COMPLETED with a
-# manifest pointing at an empty directory. With set -e a failed run leaves no
-# manifest entry at all, which is what the analysis notebooks should see.
-set -euo pipefail
-
-module reset
-module load gcc/10.2.0
-module load openmpi/4.1.3
-module load python/3.8.12
-
-echo ""; echo "====== cmix_p${P}_nf${NF}_r${rep} | \$(date) | \$(hostname) ======"
-export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
-export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
-export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
-export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
-# The isolated_* inputs are equilibrated FENE configurations, not fresh diamond
-# lattices: skip pure_polymer's Stage 0 harmonic pre-relax, which assumes ~0.52σ
-# bonds and crashes on an already-relaxed network. Velocities are still seeded
-# per replica and Stage 1 still runs. Solvent companions do NOT set this.
-export PRERELAXED=1
-
-MIX_SRC="${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF}.data"
-MIX_LNK="${INPUT_DATA_DIR}/${MIX_RUN_DATANAME}.data"
-if [ ! -f "\$MIX_SRC" ]; then echo "ERROR: loading file not found: \$MIX_SRC"; exit 1; fi
-[ -e "\$MIX_LNK" ] || ln -s "\$MIX_SRC" "\$MIX_LNK"
-
-bash "${SCRIPTS_DIR}/run_lammps.sh" "pure_polymer" "${MIX_RUN_DATANAME}" "${INTERACTION}" \
-    "${NSTEPS}" "" "${P}" "${VEL_SEED}"
-
-WORK_DIR=\$(ls -dt "${CALIB_RUNS}/pure_polymer_${MIX_RUN_DATANAME}_${INTERACTION}_"* 2>/dev/null | head -1)
-echo "\$WORK_DIR" > "${MANIFEST_DIR}/p${P}_nf${NF}_rep${rep}_mixed.workdir"
-HEREDOC
-
-    MIX_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$MIX_BATCH")
-    echo "P=${P} nf=${NF} rep=${rep}: submitted mixed NPT    JID=${MIX_JID}"
-    BATCH_JIDS+=("$MIX_JID")
-    fi
-
-    # ---- pure_solvent companion (same N_f — scale=1 ΔV_mix reference) ----
-    if run_done pure_solvent "$SOL_RUN_DATANAME" "$PURE_INTERACTION" "$NSTEPS"; then
-    echo "P=${P} nf=${NF} rep=${rep}: solvent NPT already finished, skipped"
-    else
-    SOL_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_sol_p${P}_nf${NF}_r${rep}_XXXXXX.batch")
-    cat > "$SOL_BATCH" << HEREDOC
-#!/usr/bin/env bash
-#SBATCH --job-name=csol_p${P}_nf${NF}_r${rep}
-#SBATCH --partition=compute
-#SBATCH --account=csb197
-#SBATCH --nodes=1
-#SBATCH --ntasks-per-node=${TPN}
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=0
-#SBATCH --time=2:00:00
-#SBATCH --output=${SWEEP_LOG_DIR}/csol_p${P}_nf${NF}_r${rep}.log
-
-declare -xr OMPI_UNIT='core'
-declare -xr OMPI_MCA_btl='self,vader'
-declare -xr UCX_LOG_LEVEL='ERROR'
-declare -xr UCX_TLS='self,cma,shm,rc,ud,dc'
-declare -xr UCX_NET_DEVICES='mlx5_2:1'
-declare -xir UCX_MAX_RNDV_RAILS=1
-declare -xir OMP_NUM_THREADS="\${SLURM_CPUS_PER_TASK}"
-
-# Abort the job the moment any step fails. Without this the batch body ran on
-# past a failed run_lammps.sh to the manifest write, which always succeeds, so
-# the job exited 0 and SLURM recorded a crashed run as COMPLETED with a
-# manifest pointing at an empty directory. With set -e a failed run leaves no
-# manifest entry at all, which is what the analysis notebooks should see.
-set -euo pipefail
-
-module reset
-module load gcc/10.2.0
-module load openmpi/4.1.3
-module load python/3.8.12
-
-echo ""; echo "====== csol_p${P}_nf${NF}_r${rep} | \$(date) | \$(hostname) ======"
-export LAMMPS_RUNS_OVERRIDE="${CALIB_RUNS}"
-export LAMMPS_INPUT_DATA_OVERRIDE="${INPUT_DATA_DIR}"
-export RUN_RECORDS=0     # 287 short runs would fill the run log (scripts/lib/run_record.sh)
-export CALIB_FRAMES="${CALIB_FRAMES}" CALIB_DUMP_EVERY="${CALIB_DUMP_EVERY}"
-
-SOL_SRC="${INPUT_DATA_DIR}/${ISOLATED_STEM}_nf${NF}_solvent_only.data"
-SOL_LNK="${INPUT_DATA_DIR}/${SOL_RUN_DATANAME}.data"
-if [ ! -f "\$SOL_SRC" ]; then echo "ERROR: solvent_only not found: \$SOL_SRC"; exit 1; fi
-[ -e "\$SOL_LNK" ] || ln -s "\$SOL_SRC" "\$SOL_LNK"
-
-bash "${SCRIPTS_DIR}/run_lammps.sh" "pure_solvent" "${SOL_RUN_DATANAME}" "${PURE_INTERACTION}" \
-    "${NSTEPS}" "" "${P}" "${VEL_SEED}"
-
-WORK_DIR=\$(ls -dt "${CALIB_RUNS}/pure_solvent_${SOL_RUN_DATANAME}_${PURE_INTERACTION}_"* 2>/dev/null | head -1)
-echo "\$WORK_DIR" > "${MANIFEST_DIR}/p${P}_nf${NF}_rep${rep}_solvent.workdir"
-HEREDOC
-
-    SOL_JID=$(submit ${KILL_DEAD_DEP} ${PREP_DEP} "$SOL_BATCH")
-    echo "P=${P} nf=${NF} rep=${rep}: submitted solvent NPT  JID=${SOL_JID}"
-    BATCH_JIDS+=("$SOL_JID")
-    fi
-
-    done  # end replica loop
-    NF_IDX=$((NF_IDX+1))
-    done  # end loading loop
-
-    # Submit launcher for the next batch — depends on EVERY job in this batch,
-    # so the next pressure is submitted only once this one has left the queue
-    # (keeps the queue to one pressure at a time, under the 64-job account cap).
-    # afterany, not afterok: one failed run must not break the chain, and an
-    # afterany dependency can never become unsatisfiable, so the launcher
-    # itself can never strand in DependencyNeverSatisfied.
-    if [ "$IS_LAST_IN_BATCH" = "yes" ] && [ "$NEXT_FROM" -lt "$TOTAL" ]; then
-        LAUNCH_BATCH=$(mktemp "${TMPDIR:-/tmp}/calib_launch_XXXXXX.batch")
-        cat > "$LAUNCH_BATCH" << HEREDOC
-#!/usr/bin/env bash
-#SBATCH --job-name=calib_launch
-#SBATCH --partition=compute
-#SBATCH --account=csb197
-#SBATCH --nodes=1
-#SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=1
-#SBATCH --mem=0
-#SBATCH --time=0:05:00
-#SBATCH --output=${SWEEP_LOG_DIR}/calib_launch_from${NEXT_FROM}.log
-
-set -euo pipefail
-
-echo ""; echo "====== launcher --from ${NEXT_FROM} | \$(date) | \$(hostname) ======"
-module reset
-# Keep the whole chained sweep's logs in one directory instead of starting a
-# fresh timestamped one at every pressure.
-export CALIB_SWEEP_LOG_DIR="${SWEEP_LOG_DIR}"
-bash "${SCRIPT_DIR}/calibration_sweep.sh" --from ${NEXT_FROM} --skip-prep
-HEREDOC
-        LAUNCH_DEP=""      # empty when every point of this pressure was already finished
-        if [ "${#BATCH_JIDS[@]}" -gt 0 ]; then
-            LAUNCH_DEP="--dependency=afterany:$(IFS=:; echo "${BATCH_JIDS[*]}")"
-        fi
-        LAUNCH_JID=$(submit ${KILL_DEAD_DEP} ${LAUNCH_DEP} "$LAUNCH_BATCH")
-        echo "P=${P}: submitted next-batch launcher JID=${LAUNCH_JID}  (after all ${#BATCH_JIDS[@]} batch jobs, --from ${NEXT_FROM})"
-    fi
-
-    echo "--------------------------------------"
-done
-
-echo "======================================"
-echo "Batch submitted: ${PRESSURES[*]:$FROM:$((END-FROM))}"
-if [ "$END" -lt "$TOTAL" ]; then
-    echo "Next batch (indices ${END}+) will auto-submit when this batch completes."
-fi
-echo "Monitor with: squeue -u \$USER"
-echo "Run data: ${CALIB_RUNS}/"
-echo "======================================"
+echo "logs: ${SWEEP_LOG_DIR}/"
+echo "runs: ${CALIB_RUNS}/"

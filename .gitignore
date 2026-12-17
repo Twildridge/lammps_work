@@ -57,3 +57,6 @@ time_vs_timesteps.png
 
 # NFS silly-rename leftovers (a file deleted while a process held it open)
 .nfs*
+
+# ── calibration_sweep.sh: job scripts and logs of each submission ──
+simulations/calibration_sweep/calibration_sweep_*/

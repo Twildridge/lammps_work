@@ -4,6 +4,7 @@ Every job that `scripts/run_lammps.sh` or `scripts/continue_sim.sh` started sinc
 
 | Started | Cluster | Job | Deck | Lattice | Initial data file | Final data file(s) | Simulated | Wall time | Status | Laptop RUN_ID |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-17 11:10 | expanse | 56560041 | calibration_sweep_smoke (`pure_polymer.lmp`) | random, 10 beads/strand | `isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar2.00_rep1.data` | `purepol_{dataname}_1.0_1.0_100000.data` | 0.12 M steps = 605 τ | 0 h 03 min | complete |  |
 | 2026-12-17 09:38 | expanse | 56537612 | calibration_sweep (`pure_polymer.lmp`) | random, 10 beads/strand | `isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf102400_pstar1.50_rep2.data` | `purepol_{dataname}_1.0_1.0_300000.data` | 0.31 M steps = 1,555 τ | 0 h 06 min | complete |  |
 | 2026-12-17 07:39 | expanse | 56537620 | calibration_sweep (`pure_solvent.lmp`) | random, 10 beads/strand | `isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf75900_solvent_only_pstar1.50_rep1.data` | `puresolv_{dataname}_1.0_0.0_300000.data` | 0.36 M steps = 1,801 τ | 0 h 02 min | complete |  |
 | 2026-12-17 07:39 | expanse | 56537617 | calibration_sweep (`pure_solvent.lmp`) | random, 10 beads/strand | `isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.50_rep2.data` | `puresolv_{dataname}_1.0_0.0_300000.data` | 0.36 M steps = 1,801 τ | 0 h 02 min | complete |  |
