@@ -763,6 +763,26 @@ def mean_ci(stack, ci=0.95):
     return m, m - half, m + half
 
 
+def block_half(series, bins=None, ci=0.95):
+    """CI half-width of an interior-mean stress over a window (2026-12-16): the t-interval over the window's time
+    blocks.  series = the interior mean of every profile snapshot in the window; each snapshot is LAMMPS's own average
+    over the whole output interval, so it is one block.  The bins of one snapshot all carry the same slow fluctuation
+    (and the same pore baseline), so their scatter cannot show it: until 2026-12-16 the network M, G and K used the bin
+    scatter and read 2-5 times too narrow.  bins = the time-averaged profile over the interior bins: its t-interval is
+    the fallback with fewer than two blocks, and the floor otherwise (two or three blocks can agree by luck)."""
+    def _t(x):
+        x = np.asarray(x, float)
+        x = x[np.isfinite(x)]
+        return float(stats.sem(x) * stats.t.ppf(0.5 + ci / 2, df=len(x) - 1)) if len(x) >= 2 else np.nan
+    h = [v for v in (_t(series), _t(bins) if bins is not None else np.nan) if np.isfinite(v)]
+    return max(h) if h else 0.0
+
+
+def interior_series(stack, im):
+    """Interior mean of every snapshot of a (n_snap, n_bins) profile stack."""
+    return np.array([np.nanmean(row[im]) if np.any(np.isfinite(row[im])) else np.nan for row in np.asarray(stack, float)])
+
+
 def rolling_mean(y, win):
     """Centered moving average with a shrinking edge window (plotting only)."""
     y = np.asarray(y, float)
@@ -1232,8 +1252,8 @@ def load_reference(cfg):
         S['net_m'], S['net_lo'], S['net_hi'] = mean_ci(net, cfg.ci_level)
         S['pore'] = float(np.mean(pore))
         S['net_interior'] = float(np.nanmean(S['net_m'][R['interior']])) if R['interior'].any() else np.nan
-        _, ilo, ihi = mean_ci(S['net_m'][R['interior']], cfg.ci_level) if R['interior'].sum() > 1 else (np.nan, np.nan, np.nan)
-        S['net_interior_half'] = float(0.5 * (ihi - ilo)) if np.isfinite(ihi) else 0.0
+        S['net_series'] = interior_series(net, R['interior'])          # one value per reference snapshot
+        S['net_interior_half'] = block_half(S['net_series'], S['net_m'][R['interior']], cfg.ci_level)
     print('reference pore baseline p_pore  ' + '  '.join(
         f'{c}: {S["pore"]:.4f}' for c, S in R['stress'].items()))
     print('reference network stress in gel interior  ' + '  '.join(
@@ -1730,6 +1750,77 @@ def load_unload(cfg, R, lvl, F_hold):
     return U
 
 
+def bootstrap_D(parts, D, ci=0.95, n_boot=1000, seed=12345, span=5.0, n_grid=161):
+    """Noise interval of a diffusivity fitted to displacement profiles (2026-12-16); shared by the re-swelling D_c, the
+    permeation D_c and D_m.  A circular block bootstrap of the fit's residuals in time.
+    parts = the profile sets fitted with one common D (three axes for D_m, one set otherwise), each a dict of
+      shapes  one (points, K) matrix of mode shapes per snapshot,   r  the residual of every snapshot's profile,
+      A       the fitted amplitudes (K),                            dec(D)  the (snapshots, K) time factors at D.
+    The fit sees a residual profile only through its projection on the modes, so the residuals are projected first (a
+    K-vector per snapshot); whole snapshots are resampled in blocks of twice the correlation time of the slowest mode,
+    added to the fitted model and refitted.  Every displacement is measured from a reference frame that carries the same
+    thermal noise, so one more residual is drawn per resample and subtracted from all its snapshots.  Percentile interval.
+    Returns dict(lo, hi, block, n); NaNs below 8 snapshots."""
+    n = len(parts[0]['r'])
+    if n < 8 or any(len(q['r']) != n for q in parts):
+        return dict(lo=np.nan, hi=np.nan, block=0, n=n)
+    prep, g = [], 1.0
+    for q in parts:
+        S = np.array([W_.T @ W_ for W_ in q['shapes']])
+        c = np.array([np.linalg.lstsq(W_, r_, rcond=None)[0] for W_, r_ in zip(q['shapes'], q['r'])])
+        g = max([g] + [autocorr_time(c[:, j]) for j in range(c.shape[1])])
+        prep.append((S, c, np.asarray(q['A']) * q['dec'](D), q['dec']))
+    block = int(np.clip(np.ceil(2.0 * g), 1, max(1, n // 2)))
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, n, size=(n_boot, int(np.ceil(n / block))))
+    idx = ((starts[:, :, None] + np.arange(block)) % n).reshape(n_boot, -1)[:, :n]
+    ref = rng.integers(0, n, size=n_boot)
+    lg = np.linspace(np.log(D / span), np.log(D * span), n_grid)
+    gain = np.zeros((n_boot, n_grid))                                       # what the fit explains at each trial D
+    for S, c, mod, dec in prep:
+        q = np.einsum('ikl,bil->bik', S, mod[None] + c[idx] - c[ref][:, None, :])
+        for m, g_ in enumerate(lg):
+            d = dec(np.exp(g_))
+            b = np.einsum('ik,bik->bk', d, q)
+            G = np.einsum('ik,il,ikl->kl', d, d, S)
+            gain[:, m] += np.sum(b * np.linalg.lstsq(G, b.T, rcond=None)[0].T, axis=1)
+    j = np.clip(np.argmax(gain, axis=1), 1, n_grid - 2)
+    r = np.arange(n_boot)
+    g0, g1, g2 = gain[r, j - 1], gain[r, j], gain[r, j + 1]
+    den = g0 - 2.0 * g1 + g2
+    off = np.where(np.abs(den) > 0, 0.5 * (g0 - g2) / np.where(den == 0, 1.0, den), 0.0)
+    X = np.exp(lg[j] + np.clip(off, -1, 1) * (lg[1] - lg[0]))
+    lo, hi = np.percentile(X, [100 * (1 - ci) / 2, 100 * (1 + ci) / 2])
+    return dict(lo=float(min(lo, D)), hi=float(max(hi, D)), block=block, n=n)
+
+
+def _Dc_bootstrap(zl, yl, t, sel, k, L, Dc, A, W, ci=0.95):
+    """bootstrap_D of the re-swelling fit (modes cos k pi zeta)."""
+    sel = np.asarray(sel)
+    rate = (np.pi * k / L) ** 2
+
+    def dec(D):
+        return _decay_mat(rate * D, t[sel], W) - 1.0
+    shapes = [np.cos(np.pi * np.outer(zl[i], k)) for i in sel]
+    d0 = dec(Dc)
+    return bootstrap_D([dict(shapes=shapes, r=[yl[i] - w @ (A * d0[n]) for n, (i, w) in enumerate(zip(sel, shapes))], A=A, dec=dec)], Dc, ci)
+
+
+def add_spread(D, noise, lo, hi):
+    """(lo, hi): the noise interval of D and a range [lo, hi] of alternative fits, combined in quadrature on each side."""
+    nl, nh = (D - noise['lo'], noise['hi'] - D) if np.isfinite(noise['lo']) else (0.0, 0.0)
+    return float(D - np.hypot(nl, max(D - lo, 0.0))), float(D + np.hypot(nh, max(hi - D, 0.0)))
+
+
+def _Dc_interval(Dc, noise, stab):
+    """(lo, hi, (window lo, window hi)) of a re-swelling D_c: the noise interval and the range over the fit windows that
+    hold at least 2 tau_1, combined in quadrature on each side.  The 0.5 and 1 tau_1 windows are left out: they end
+    before the first mode has relaxed and return anything between half and three times the value."""
+    w = [Dc] + [float(q['Dc']) for q in (stab or []) if np.isfinite(q.get('Dc', np.nan)) and not str(q.get('what', '')).startswith(('0.5 ', '1 '))]
+    wl, wh = min(w), max(w)
+    return (*add_spread(Dc, noise, wl, wh), (float(wl), float(wh)))
+
+
 def fit_Dc_unload(cfg, R, U, F_hold):
     """D_c of the free re-swelling (see the section comment): the
     displacement profiles since the reset in the Lagrangian frame of the compressed gel, modes
@@ -1814,7 +1905,10 @@ def fit_Dc_unload(cfg, R, U, F_hold):
                     d, _, r = _fit(sel, k)
                     stab.append(dict(what=f'{nt:g} tau_1', n=int(len(sel)), Dc=d, R2=r))
                 stab.append(dict(what='whole unload', n=int(len(all_)), Dc=Dc_all, R2=R2_all))
-            out['prof'] = dict(Dc=Dc, A=A, R2=R2, Dc_all=Dc_all, R2_all=R2_all, early=early, n_all=int(len(all_)), tau1=tau1,
+            noise = _Dc_bootstrap(zl, yl, t_lj, early, k, L, Dc, A, W, cfg.ci_level)
+            lo_, hi_, win = _Dc_interval(Dc, noise, stab)
+            out['prof'] = dict(Dc=Dc, Dc_lo=lo_, Dc_hi=hi_, Dc_noise=(noise['lo'], noise['hi']), Dc_win=win, boot_block=noise['block'],
+                               A=A, R2=R2, Dc_all=Dc_all, R2_all=R2_all, early=early, n_all=int(len(all_)), tau1=tau1,
                                n_tau1_fit=float(t_lj[early[-1]] / tau1), stab=stab, t_lj=t_lj, ts=ts, zl=zl, yl=yl, k=k, W=W, com=com,
                                stab_flag=bool(n_tau > 0 and len(early) < len(all_) and abs(Dc_all / Dc - 1.0) > cfg.DC_STAB_FLAG),
                                u_model=lambda zh, t, A_=A, D_=Dc: np.cos(np.pi * np.outer(np.atleast_1d(zh), k)) @ (A_ * (_decay_mat((np.pi * k / L) ** 2 * D_, t, W)[0] - 1.0)),
@@ -1924,12 +2018,14 @@ def load_unload_state(cfg, R, lvl, L, verbose=True):
     return U
 
 
-def _kappa_from(L, Dc):
-    """kappa = Dc / M for the network and the piston M of level L (CI from the M CIs)."""
+def _kappa_from(L, Dc, Dc_lo=None, Dc_hi=None):
+    """kappa = Dc / M for the network and the piston M of level L.  Interval (2026-12-16): the ends of both intervals,
+    Dc_lo/M_hi to Dc_hi/M_lo, as everywhere kappa is formed (before: M's only)."""
+    lo_, hi_ = (Dc if v is None or not np.isfinite(v) else v for v in (Dc_lo, Dc_hi))
     out = {}
     for key, Mk in (('net', 'M_net'), ('pist', 'M_pist')):
         if Mk in L:
-            out[key] = dict(k=Dc / L[Mk], lo=Dc / L[Mk + '_hi'], hi=Dc / L[Mk + '_lo'])
+            out[key] = dict(k=Dc / L[Mk], lo=lo_ / L[Mk + '_hi'], hi=hi_ / L[Mk + '_lo'])
     return out
 
 
@@ -1939,7 +2035,8 @@ def primary_Dc(cfg, L):
     Pf = (L.get('unload') or {}).get('prof')
     if Pf is None:
         return None
-    return dict(Dc=float(Pf['Dc']), src='free re-swelling, profile fit', phase='unload', tau1=float(Pf['tau1']), R2=float(Pf['R2']))
+    return dict(Dc=float(Pf['Dc']), src='free re-swelling, profile fit', phase='unload', tau1=float(Pf['tau1']), R2=float(Pf['R2']),
+                lo=float(Pf['Dc_lo']), hi=float(Pf['Dc_hi']))
 
 
 def load_level(cfg, R, lvl, verbose=True):
@@ -2118,12 +2215,16 @@ def load_level(cfg, R, lvl, verbose=True):
     L['M_net_ref'] = float(Rzz['net_interior']) if (sub and np.isfinite(Rzz['net_interior'])) else 0.0
     mn_abs = zz['net_plat'][im] / eps
     mn_abs = mn_abs[np.isfinite(mn_abs)]
-    L['M_net_abs'], L['M_net_abs_lo'], L['M_net_abs_hi'] = mean_ci(mn_abs, cfg.ci_level)
-    # increment per bin (the reference is one scalar, so it shifts the mean, not the bin scatter);
-    # the reference's own CI half-width is added in quadrature to the bin-scatter interval
+    # CI (2026-12-16): the t-interval over the plateau's time blocks (block_half; was the scatter over the bins),
+    # the reference's own, and the strain's, in quadrature
+    pl_ = L['plat']
+    L['net_half'] = block_half(interior_series(zz['net'][pl_], im), zz['net_plat'][im], cfg.ci_level)
+    L['n_plat'] = int(np.sum(pl_))
+    L['M_net_abs'] = float(np.mean(mn_abs))
+    L['M_net_abs_lo'], L['M_net_abs_hi'] = L['M_net_abs'] - L['net_half'] / eps, L['M_net_abs'] + L['net_half'] / eps
     ref_h = float(Rzz.get('net_interior_half', 0.0)) / eps if sub else 0.0
-    m, lo, hi = mean_ci(mn_abs - L['M_net_ref'] / eps, cfg.ci_level)
-    half = np.sqrt(((hi - lo) / 2) ** 2 + ref_h ** 2 + (m * eps_h / eps) ** 2)
+    m = L['M_net_abs'] - L['M_net_ref'] / eps
+    half = np.sqrt((L['net_half'] / eps) ** 2 + ref_h ** 2 + (m * eps_h / eps) ** 2)
     L['M_net'], L['M_net_lo'], L['M_net_hi'] = float(m), float(m - half), float(m + half)
     L['M_net_nbins'] = len(mn_abs)
     L['dsig_net'] = float(m * eps)                     # the stress increment itself (strain-definition free)
@@ -2165,7 +2266,7 @@ def load_level(cfg, R, lvl, verbose=True):
             say(f"  unrelaxed-hold systematic: 0 ({rt['why']})")
     how = 'increment from eps = 0' if sub else 'absolute'
     say(f"  M_network = {L['M_net']:.4f} [{L['M_net_lo']:.4f}, {L['M_net_hi']:.4f}] "
-        f"({how}; plateau mean, {L['M_net_mask']}, {L['M_net_nbins']} bins"
+        f"({how}; plateau mean, {L['M_net_mask']}, {L['M_net_nbins']} bins; CI from {L['n_plat']} time blocks"
         + (f"; ref sigma'_zz subtracted: {L['M_net_ref']:+.4f}; absolute {L['M_net_abs']:.4f}" if sub else '')
         + f"; last-snapshot/membrane estimator: {L['M_net_final']:.4f})")
     if 'M_pist' in L:
@@ -2195,7 +2296,16 @@ def load_level(cfg, R, lvl, verbose=True):
         dxx_p = S['net_plat'] - S['ref_net']
         g_bins = (dzz_p - dxx_p)[im] / (2.0 * eps)
         g_bins = g_bins[np.isfinite(g_bins)]
-        Gm, Glo, Ghi = mean_ci(g_bins, cfg.ci_level)
+        # CI as for M (2026-12-16): time blocks of the interior anisotropy (+) the reference's anisotropy (+) the strain.
+        # The anisotropy is taken per snapshot, so what sigma'_zz and sigma'_xx share cancels in it.
+        Gm = float(np.mean(g_bins))
+        Rs_ = R['stress'].get(comp)
+        g_ref_h = 0.0
+        if cfg.G_SUBTRACT_REF and Rs_ is not None:
+            g_ref_h = block_half(interior_series(Rzz['net'] - Rs_['net'], R['interior']), (Rzz['net_m'] - Rs_['net_m'])[R['interior']], cfg.ci_level) / (2.0 * eps)
+        g_h = block_half(interior_series((dzz - dxx)[L['plat']], im) / (2.0 * eps), g_bins, cfg.ci_level)
+        g_half = float(np.sqrt(g_h ** 2 + g_ref_h ** 2 + (Gm * eps_h / eps) ** 2))
+        Glo, Ghi = Gm - g_half, Gm + g_half
         # unrelaxed-hold systematic (RELAX_SYS, 2026-09-27): the unrelaxed excess is undrained pore
         # pressure, i.e. ISOTROPIC -- on run 7 sigma'_xx and sigma'_yy drift by the same amount as
         # sigma'_zz (0.142 vs 0.143 at eps = 0.5) -- so it cancels in sigma'_zz - sigma'_xx and G
@@ -2211,7 +2321,7 @@ def load_level(cfg, R, lvl, verbose=True):
         with np.errstate(invalid='ignore', divide='ignore'):
             ratio = np.array([np.nanmean(dzz[i][im]) / np.nanmean(dxx[i][im]) for i in range(len(ts))])
         # ---- ratio with propagated uncertainty (item: error bars on sigma'_zz/sigma'_ii) ----
-        # each membrane mean carries: the t-interval of its bin scatter (as M_network),
+        # each snapshot's membrane mean carries: the t-interval of its bin scatter,
         # the pore baseline uncertainty of that snapshot (common to all bins, so it does
         # not average out), and the reference-state increment uncertainty; combined in
         # quadrature, then  d(a/b)/(a/b) = sqrt((da/a)^2 + (db/b)^2).
@@ -2225,10 +2335,15 @@ def load_level(cfg, R, lvl, verbose=True):
         b, db = _mem_mean_err(dxx, S, R['stress'].get(comp))
         with np.errstate(invalid='ignore', divide='ignore'):
             ratio_err = np.abs(ratio) * np.sqrt((da / a) ** 2 + (db / b) ** 2)
-        # final ratio from the plateau-averaged profiles; its error from the plateau snapshots' errors
+        # final ratio from the plateau-averaged profiles; its error (2026-12-16) from the time blocks of the linearized
+        # ratio (a - r b)/b, in which the fluctuation the two components share cancels, (+) the same of the reference
         with np.errstate(invalid='ignore', divide='ignore'):
             ratio_plat = float(np.nanmean(dzz_p[im]) / np.nanmean(dxx_p[im]))
-        ratio_plat_err = float(np.sqrt(np.nanmean(ratio_err[L['plat']] ** 2) / max(int(L['plat'].sum()), 1)))
+        bm = float(np.nanmean(dxx_p[im]))
+        r_h = block_half(interior_series((dzz - ratio_plat * dxx)[L['plat']], im), (dzz_p - ratio_plat * dxx_p)[im], cfg.ci_level)
+        r_ref = (block_half(interior_series(Rzz['net'] - ratio_plat * Rs_['net'], R['interior']), None, cfg.ci_level)
+                 if (cfg.G_SUBTRACT_REF and Rs_ is not None) else 0.0)
+        ratio_plat_err = float(np.hypot(r_h, r_ref) / abs(bm)) if bm else np.nan
         L['G'][comp] = dict(G=Gm, lo=Glo, hi=Ghi, sys=G_sys, lam=lam, ratio=ratio, ratio_err=ratio_err,
                             nbins=len(g_bins), ratio_final=ratio_plat, ratio_final_err=ratio_plat_err)
         say(f"  G from {comp}: {Gm:.4f} [{Glo:.4f}, {Ghi:.4f}]" + (f" (lower bound incl. anisotropy drift {G_sys:.4f})" if G_sys > 0 else '')
@@ -2240,8 +2355,8 @@ def load_level(cfg, R, lvl, verbose=True):
     # uniaxial strain: eps_vol = eps, so K = dPi / eps with dPi = (dsigma'_zz + dsigma'_xx + dsigma'_yy)/3.
     # It equals M - 4G/3 identically, but is taken per bin from the three components, so the sigma'_zz
     # and the strain that M and G share enter once (M and G are NOT independent: propagating their two
-    # CIs in quadrature through M - 4G/3 would be wrong).  CI: bin scatter (+) the three reference
-    # readings (+) the strain, as for M; the unrelaxed excess (isotropic) widens the lower bound.
+    # CIs in quadrature through M - 4G/3 would be wrong).  CI: the time blocks of the
+    # three-component mean (+) the same of the reference (+) the strain, as for M (2026-12-16); the unrelaxed excess (isotropic) widens the lower bound.
     L['K_uni'] = None
     if all(L['stress'].get(c) is not None for c in ('xx', 'yy')):
         im = L['interior'] if L['interior'].sum() >= 3 else L['in_mem']
@@ -2250,9 +2365,11 @@ def load_level(cfg, R, lvl, verbose=True):
             dpi = dpi + (L['stress'][c]['net_plat'] - L['stress'][c]['ref_net'])
         dpi = (dpi / 3.0)[im]
         dpi = dpi[np.isfinite(dpi)]
-        pm_, plo_, phi_ = mean_ci(dpi, cfg.ci_level)
-        rh = np.sqrt(sum(float((R['stress'].get(c) or {}).get('net_interior_half', 0.0)) ** 2 for c in COMPONENTS)) / 3.0
-        dh = float(np.sqrt(((phi_ - plo_) / 2) ** 2 + rh ** 2))
+        pm_ = float(np.mean(dpi))
+        ph_ = block_half(interior_series(sum(L['stress'][c]['net'] for c in COMPONENTS)[L['plat']] / 3.0, im), dpi, cfg.ci_level)
+        rh = (block_half(interior_series(sum(R['stress'][c]['net'] for c in COMPONENTS) / 3.0, R['interior']), None, cfg.ci_level)
+              if all(c in R['stress'] for c in COMPONENTS) else 0.0)
+        dh = float(np.hypot(ph_, rh))
         k_ = pm_ / eps
         kh = float(np.sqrt((dh / eps) ** 2 + (k_ * eps_h / eps) ** 2))
         L['K_uni'] = dict(dPi=float(pm_), dPi_half=dh, K=float(k_), lo=float(k_ - kh - L['M_sys']), hi=float(k_ + kh), nbins=len(dpi))
@@ -2284,12 +2401,13 @@ def load_level(cfg, R, lvl, verbose=True):
                 f"[hold {Uf['L_hold']:.2f}, reference {Uf['L_ref']:.2f}: {Uf['L_ref_src']}]; tau_1 = L^2/(pi^2 D_c), faces free)")
             if Pf is not None:
                 say(f"    D_c (profiles, first {Pf['n_tau1_fit']:.1f} tau_1 = {len(Pf['early'])} of {Pf['n_all']} {'FINE' if Uf['fine'] else 'coarse'} snapshots) = "
-                    f"{Pf['Dc']:.4e} (R^2 {Pf['R2']:.3f});  whole unload {Pf['Dc_all']:.4e}"
+                    f"{Pf['Dc']:.4e} [{Pf['Dc_lo']:.4e}, {Pf['Dc_hi']:.4e}] (noise alone [{Pf['Dc_noise'][0]:.4e}, {Pf['Dc_noise'][1]:.4e}], blocks of "
+                    f"{Pf['boot_block']} snapshots; fit windows [{Pf['Dc_win'][0]:.4e}, {Pf['Dc_win'][1]:.4e}]) (R^2 {Pf['R2']:.3f});  whole unload {Pf['Dc_all']:.4e}"
                     + ('   <-- differ' if Pf['stab_flag'] else '') + ('   stability: ' + '  '.join(f"{x['what']} ({x['n']}): {x['Dc']:.3e}" for x in Pf['stab']) if Pf['stab'] else ''))
     Dp = L['Dc_primary'] = primary_Dc(cfg, L)
     if Dp is not None:
-        L['kappa'] = _kappa_from(L, Dp['Dc'])
-        say(f"  D_c = {Dp['Dc']:.4e} ({Dp['src']});  kappa = D_c/M:  "
+        L['kappa'] = _kappa_from(L, Dp['Dc'], Dp['lo'], Dp['hi'])
+        say(f"  D_c = {Dp['Dc']:.4e} [{Dp['lo']:.4e}, {Dp['hi']:.4e}] ({Dp['src']}; noise (+) fit window);  kappa = D_c/M:  "
             + '   '.join(f"{k}: {v['k']:.4e} [{v['lo']:.4e}, {v['hi']:.4e}]" for k, v in L['kappa'].items()))
     else:
         say('  no D_c / kappa: the level has no unload (re-swelling) profiles -- run the deck with UNLOAD=1')
@@ -4995,8 +5113,8 @@ def _reswelling_profiles_panel(cfg, ax, Pf, letter='', primary=True):
         ax.plot(zff, Pf['u_model'](zff, Pf['t_lj'][i]), '-', color=c, lw=1.6)
     ax.set(xlabel=r'$\zeta$ (material coordinate of the compressed gel)', ylabel=r'$u_z/L$ since the plates stopped')
     ax.set_title((letter + ' ' if letter else '') + ('PRIMARY $D_c$: ' if primary else '')
-                 + rf"free re-swelling profiles ($\cos k\pi\zeta$, COM removed): $D_c={sig(Pf['Dc'])}$ over the first {Pf['n_tau1_fit']:.1f} $\tau_1$ "
-                 rf"({len(Pf['early'])} of {Pf['n_all']} snapshots, $R^2={sig(Pf['R2'])}$), whole unload {sig(Pf['Dc_all'])}",
+                 + rf"free re-swelling profiles ($\cos k\pi\zeta$, COM removed): $D_c={sig(Pf['Dc'])}$ [{sig(Pf['Dc_lo'])}, {sig(Pf['Dc_hi'])}] " + '\n'
+                 + rf"first {Pf['n_tau1_fit']:.1f} $\tau_1$ ({len(Pf['early'])} of {Pf['n_all']} snapshots, $R^2={sig(Pf['R2'])}$), whole unload {sig(Pf['Dc_all'])}",
                  fontsize=13, color=WONG['vermillion'] if Pf['stab_flag'] else 'k')
     ax.grid(alpha=0.3)
     ax._tri_has_colorbar = True
@@ -5070,7 +5188,7 @@ def fig_Dc_reswelling_time(cfg, R, L, n_show=1):
 
 
 def fig_kappa(cfg, R, L):
-    """kappa = D_c / M for the network and the piston M (CI propagated from M)."""
+    """kappa = D_c / M for the network and the piston M (interval from those of D_c and M)."""
     K = L.get('kappa')
     if not K:
         print('kappa figure skipped (no unload D_c or no M)')
@@ -5087,7 +5205,7 @@ def fig_kappa(cfg, R, L):
     ax.set_xticks([0, 1])
     ax.set_xticklabels(['network $M$', 'piston $M$'], fontsize=16)
     ax.set_ylabel(r'$\kappa = D_c/M$  (LJ: $\sigma^5/(\epsilon\,\tau)$)')
-    ax.set_title(f'Hydraulic permeability $\\kappa = D_c/M$\n$D_c = {sig(Dp["Dc"])}$ (UNLOAD: {Dp["src"]})  |  '
+    ax.set_title(f'Hydraulic permeability $\\kappa = D_c/M$\n$D_c = {sig(Dp["Dc"])}$ [{sig(Dp["lo"])}, {sig(Dp["hi"])}] (UNLOAD: {Dp["src"]})  |  '
                  f'$\\varepsilon = {L["lvl"]}$', fontsize=14)
     ax.set_xlim(-0.5, 1.5)
     ax.set_ylim(bottom=0)
@@ -5584,11 +5702,13 @@ def fig_Dc_sweep(cfg, R, levels):
     ax = axes[0]
     e = np.array([L['eps'] for L in hd])
     v = np.array([L['unload']['prof']['Dc'] for L in hd])
-    ax.plot(e, v, 'o-', color=WONG['blue'], lw=2, ms=9, label=rf"re-swelling profile fit, first {cfg.DC_FIT_TAU1:g} $\tau_1$")
+    yerr = [v - [L['unload']['prof']['Dc_lo'] for L in hd], np.array([L['unload']['prof']['Dc_hi'] for L in hd]) - v]
+    ax.errorbar(e, v, yerr=yerr, fmt='o-', color=WONG['blue'], lw=2, ms=9, capsize=6,
+                label=rf"re-swelling profile fit, first {cfg.DC_FIT_TAU1:g} $\tau_1$" + '\n(95 % noise and the choice of fit window)')
     for L in hd:
         ax.annotate(f"$R^2$={sig(L['unload']['prof']['R2'])}", (L['eps'], L['unload']['prof']['Dc']), textcoords='offset points',
-                    xytext=(0, -12), ha='center', va='top', fontsize=10, color='0.35', annotation_clip=True)
-    ax.margins(x=0.12, y=0.15)
+                    xytext=(9, 6), ha='left', va='bottom', fontsize=10, color='0.35', annotation_clip=True)
+    ax.margins(x=0.2, y=0.15)
     ax.set_xlabel(r'applied strain  $\varepsilon$')
     ax.set_ylabel(r'$D_c$  ($\sigma^2/\tau$)')
     ax.set_title(r'(a) $D_c$ vs applied strain', fontsize=15)
@@ -6081,7 +6201,7 @@ def save_M_record(cfg, R, levels, path=None):
         Dp = L.get('Dc_primary')
         if Dp is not None:
             stab = [x['Dc'] for x in ((L.get('unload') or {}).get('prof') or {}).get('stab', [])]
-            rec.update(Dc_unload=float(Dp['Dc']), Dc_level=str(L['lvl']), Dc_src=Dp['src'], Dc_R2=float(Dp['R2']),
+            rec.update(Dc_unload=float(Dp['Dc']), Dc_unload_lo=float(Dp['lo']), Dc_unload_hi=float(Dp['hi']), Dc_level=str(L['lvl']), Dc_src=Dp['src'], Dc_R2=float(Dp['R2']),
                        tau1_unload=float(Dp['tau1']), L_unload=float(L['unload']['L']),
                        Dc_stab_min=float(min(stab)) if stab else None, Dc_stab_max=float(max(stab)) if stab else None)
             break
@@ -6367,7 +6487,7 @@ def print_summary(cfg, levels):
     if cfg.RELAX_SYS:
         how += '; M lower bounds include delta_sys (unrelaxed-hold excess, last column)'
     print(f"{'eps':>6s} {'eps_M':>9s} {'M_net':>18s} {'M_pist':>18s} {'G_x':>18s} {'G_y':>18s} | "
-          f"{'UNLOAD: D_c_prof':>17s} | {'kappa_net':>11s} {'kappa_pist':>11s} {'delta_sys':>10s}")
+          f"{'UNLOAD: D_c_prof':>20s} | {'kappa_net':>11s} {'kappa_pist':>11s} {'delta_sys':>10s}")
     for L in levels:
         def ci_(v, lo, hi):
             return f'{v:.3f} [{lo:.3f},{hi:.3f}]'
@@ -6378,14 +6498,16 @@ def print_summary(cfg, levels):
         gx = ci_(L['G']['xx']['G'], L['G']['xx']['lo'], L['G']['xx']['hi']) if 'xx' in L['G'] else 'n/a'
         gy = ci_(L['G']['yy']['G'], L['G']['yy']['lo'], L['G']['yy']['hi']) if 'yy' in L['G'] else 'n/a'
         Uf = L.get('unload') or {}
-        dup = f"{Uf['prof']['Dc']:.3e}" if Uf.get('prof') else 'n/a'
+        dup = ci_(*(Uf['prof'][x] for x in ('Dc', 'Dc_lo', 'Dc_hi'))) if Uf.get('prof') else 'n/a'
         kn = f"{L['kappa']['net']['k']:.3e}" if L.get('kappa', {}).get('net') else 'n/a'
         kp = f"{L['kappa']['pist']['k']:.3e}" if L.get('kappa', {}).get('pist') else 'n/a'
         print(f"{L['eps']:6.3f} {em:>9s} {ci_(L['M_net'], L['M_net_lo'], L['M_net_hi']):>18s} {mp:>18s} {gx:>18s} {gy:>18s} | "
-              f"{dup:>17s} | {kn:>11s} {kp:>11s} {ds_s:>10s}")
+              f"{dup:>20s} | {kn:>11s} {kp:>11s} {ds_s:>10s}")
     print('  eps_M = the strain M, G and kappa divide by (M_STRAIN): d = steady displacement-profile slope, r = Rg, a = applied')
     print('  UNLOAD = the free re-swelling after the hold (files _u<lvl>): D_c_prof = the profile fit, tau_1 = L^2/(pi^2 D_c); '
           '(the only unload D_c: the thickness-trace fits were removed 2026-11-21).')
+    print('  intervals: network M and G = t-interval over the plateau time blocks, piston M = block bootstrap, each with the reference and '
+          'strain errors; D_c = residual bootstrap (+) fit windows >= 2 tau_1.')
     print('  kappa = D_c/M with the unload D_c_prof; n/a = the level has no unload.')
     if cfg.RELAX_SYS:
         print('  delta_sys = (piston plateau - fitted tail asymptote) / eps;  * = larger than the M_net bootstrap half-width')
@@ -8096,6 +8218,16 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
         except (np.linalg.LinAlgError, ValueError) as e:
             print(f'  NOTE: D_c variants failed ({e})')
     vals = [Dc] + [v['Dc'] for v in Dc_var.values()]
+    # ---- noise (2026-12-16): the residual bootstrap of the re-swelling fit; D_c's interval = noise (+) the variants' range.
+    #      The two half-window variants contain noise themselves, so the interval is on the wide side.
+    noise = dict(lo=np.nan, hi=np.nan, block=0, n=len(early))
+    if cfg.PERM_DC_VARIANTS and not free_offset and amps_mode == 'free':
+        def _dec(D_):
+            return _perm_H(mu, D_, L0, t_lj[early], forcing, W, nsub) - _perm_H(mu, D_, L0, t_reset_lj, forcing)[0][None, :]
+        sh_l, d0_ = [_perm_phi(zl[i], mu) for i in early], _dec(Dc)
+        noise = bootstrap_D([dict(shapes=sh_l, r=[yl[i] - w_ @ (A * d0_[n_]) for n_, (i, w_) in enumerate(zip(early, sh_l))], A=A, dec=_dec)],
+                            Dc, cfg.ci_level, span=3.0, n_grid=61)
+    Dc_lo_, Dc_hi_ = add_spread(Dc, noise, min(vals), max(vals))
 
     def u_model(zh, t, Wm=W):
         """deformation (u_z - u_0)/L_0 since the RESET at zeta = zh (array) and time t (LJ from the
@@ -8115,7 +8247,7 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
 
     tau1 = L0 ** 2 / (np.pi ** 2 * Dc)                         # first-mode time (mu_1 = pi: Dirichlet strain at both faces)
     T_prod = float(t_lj[-1])
-    F = dict(Dc=Dc, A=A, R2=R2, rms=rms, amps_mode=amps_mode, Dc_var=Dc_var, Dc_lo=float(min(vals)), Dc_hi=float(max(vals)),
+    F = dict(Dc=Dc, A=A, R2=R2, rms=rms, amps_mode=amps_mode, Dc_var=Dc_var, Dc_lo=Dc_lo_, Dc_hi=Dc_hi_, Dc_noise=(noise['lo'], noise['hi']), Dc_range=(float(min(vals)), float(max(vals))), boot_block=noise['block'],
              dense_frac=dfrac, L0=L0, L0_ci=L0_ci, L0_source=L0_source, L0_bb=L0_bb, L0_bb_ci=L0_bb_ci, free_offset=bool(free_offset),
              phase=phase, halt_ts=halt_ts,
              z_P=z_P, z_F=z_F, Z_P=Z_P, Z_F=Z_F,
@@ -8343,7 +8475,8 @@ def add_perm_displacement(cfg, R, P, verbose=True):
         f"{F['tau1'] / cfg.dt_lj / 1e6:.2f}M steps;  production = {F['n_tau']:.2f} tau_1 "
         f"-> {100 * F['unrelaxed']:.1f}% of u_F still unrelaxed at the end (first mode)")
     if F['Dc_var']:
-        say(f"  D_c variants -> range [{F['Dc_lo']:.4f}, {F['Dc_hi']:.4f}]:  "
+        say(f"  D_c interval [{F['Dc_lo']:.4f}, {F['Dc_hi']:.4f}] = noise [{F['Dc_noise'][0]:.4f}, {F['Dc_noise'][1]:.4f}] (blocks of {F['boot_block']} snapshots)"
+            f" (+) fit variants [{F['Dc_range'][0]:.4f}, {F['Dc_range'][1]:.4f}]:  "
             + ';  '.join(f"{k}: {v['Dc']:.4f} (R^2 {v['R2']:.3f})" for k, v in F['Dc_var'].items()))
     F['skin'] = None
     if cfg.PERM_SKIN_TEST:
@@ -8381,7 +8514,7 @@ def add_perm_displacement(cfg, R, P, verbose=True):
                     + (f"; with L_0 instead -> {v['M_L0']:.4f}" if 'M_L0' in v else '') + f")  {v['how']}")
         Mref = Mp.get(Mp['primary']) if Mp.get('primary') else None
         if Mref:
-            K = {'profile': dict(k=F['Dc'] / Mref['M'], lo=F['Dc_lo'] / Mref['hi'], hi=F['Dc_hi'] / Mref['lo'])}   # D_c range over the fit variants
+            K = {'profile': dict(k=F['Dc'] / Mref['M'], lo=F['Dc_lo'] / Mref['hi'], hi=F['Dc_hi'] / Mref['lo'])}   # D_c: noise (+) fit variants
             if T is not None:
                 K['trace'] = dict(k=T['Dc'] / Mref['M'], lo=(T['Dc'] - _Z95 * T['Dc_se']) / Mref['hi'],
                                   hi=(T['Dc'] + _Z95 * T['Dc_se']) / Mref['lo'])
@@ -8815,7 +8948,7 @@ def perm_reconcile(cfg, R, P, verbose=True):
     F2, Mp = P.get('Dc'), P.get('M_perm')
     if F2 is not None:
         out['Dc']['profile'] = ent(F2['Dc'], *((F2['Dc_lo'], F2['Dc_hi']) if F2.get('Dc_var') else ()),
-                                   how='profile fit of u_z(zeta, t), drive' + (' (interval = range over the fit variants)' if F2.get('Dc_var') else ''))
+                                   how='profile fit of u_z(zeta, t), drive' + (' (interval = noise (+) range over the fit variants)' if F2.get('Dc_var') else ''))
         T = F2.get('trace')
         if T:
             out['Dc']['trace'] = ent(T['Dc'], T['Dc'] - _Z95 * T['Dc_se'], T['Dc'] + _Z95 * T['Dc_se'], 'thickness trace, drive')

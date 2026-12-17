@@ -431,7 +431,7 @@ def unload_states(ccfg, decks):
     """Every compression level WITH an unload (deck Phase 2c, files _u<lvl>) across the given compression decks: the
     free re-swelling profile-fit D_c -- the trusted D_c and the only compression-side D_c of this comparison
     (2026-10-21) -- the level's phi_s, its displacement-strain secant M and
-    kappa = D_c/M (CI from the M CI).  -> dict of arrays (run_id, lvl, eps, phi, phi_h, Dc, Dc_R2, tau1,
+    kappa = D_c/M (interval from those of D_c and M).  -> dict of arrays (run_id, lvl, eps, phi, phi_h, Dc, Dc_R2, tau1,
     M_sec, M_sec_lo, M_sec_hi, M_pist, kappa, kappa_lo, kappa_hi) ordered by decreasing phi_s, or None
     when no level has an unload.  The hold D_c of these levels is NOT carried: it is a load measurement (the
     compression notebooks keep it)."""
@@ -447,12 +447,7 @@ def unload_states(ccfg, decks):
                 continue
             p, h = _interior_mean(L[key], L['interior'], ccfg.ci_level)
             Dc = float(Pf['Dc'])
-            # interval = the range of D_c over the fit windows of the stability scan that hold at least 2 tau_1 (2, 4, the
-            # primary window, the whole unload); the 0.5 and 1 tau_1 windows hold a handful of snapshots on a coarse-cadence
-            # run and return anything between half and three times the value
-            scan = [Dc] + [float(q_['Dc']) for q_ in (Pf.get('stab') or [])
-                           if np.isfinite(q_.get('Dc', np.nan)) and not str(q_.get('what', '')).startswith(('0.5 ', '1 '))]
-            Dlo, Dhi = min(scan), max(scan)
+            Dlo, Dhi = float(Pf['Dc_lo']), float(Pf['Dc_hi'])      # noise (+) fit windows >= 2 tau_1 (uni._Dc_interval, 2026-12-16)
             M, Mlo, Mhi = float(L['M_net']), float(L['M_net_lo']), float(L['M_net_hi'])
             rows.append(dict(run_id=d['cfg'].RUN_ID, lvl=str(L['lvl']), eps=float(L['eps_M']), phi=float(p), phi_h=float(h),
                              Dc=Dc, Dc_lo=Dlo, Dc_hi=Dhi, Dc_R2=float(Pf['R2']), tau1=float(Pf['tau1']),

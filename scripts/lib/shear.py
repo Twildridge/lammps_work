@@ -17,7 +17,7 @@ G is estimated the way the compression notebooks estimate M and G:
     of every polymer-solvent contact, so sigma_s,xz != 0 under shear);
   * M_network <-> G_network:  plateau-averaged sigma'_xz(z) profile over the
     last plateau_frac of the hold, mean over the wall-trimmed interior bins,
-    CI = t-interval over the bins (+) the reference's own interval in quadrature;
+    CI = t-interval over the plateau's time blocks (+) the reference's own interval (+) the strain's, in quadrature (2026-12-16);
   * M_piston  <-> G_series:   the fine block-averaged bulk sigma^t_xz(t) series
     (stress_series_*, the analog of piston_force_avg) read over the longest
     drift-free trailing window with the same circular block bootstrap;
@@ -896,10 +896,11 @@ def _finish_unload(cfg, R, L, say):
     if L.get('prof_net') is not None:
         bins = L['prof_net_plat']['xz'][im]
         bins = bins[np.isfinite(bins)]
-        m, lo, hi = mean_ci(bins, cfg.ci_level)
+        m = float(np.mean(bins))
+        h = uni.block_half(_interior_series(L['prof_net']['xz'], im)[L['prof_plat']], bins, cfg.ci_level)      # time blocks (2026-12-16)
         rv = Rf['net_xz_int'] if (Rf and 'net_xz_int' in Rf) else 0.0
         rh = Rf['net_xz_int_half'] if (Rf and 'net_xz_int_half' in Rf) else 0.0
-        half = np.sqrt((0.5 * (hi - lo)) ** 2 + rh ** 2)
+        half = np.hypot(h, rh)
         res['net'] = dict(v=float(m - rv), lo=float(m - rv - half), hi=float(m - rv + half), abs=float(m), ref=rv)
     if 'PF' in L:
         p = L['PF']
@@ -1150,23 +1151,26 @@ def load_level(cfg, R, lvl, verbose=True, phase='c'):
     if unload:
         return _finish_unload(cfg, R, L, say)
 
-    def _est(bins, ref_v, ref_h):
+    def _est(bins, stack, ref_v, ref_h):
+        """bins = the plateau-averaged interior profile, stack = the profile of every snapshot.  CI (2026-12-16): the t-interval
+        over the plateau's time blocks (was the scatter over the bins), the reference's in quadrature."""
         bins = bins[np.isfinite(bins)]
-        Ga, Ga_lo, Ga_hi = mean_ci(bins / g, cfg.ci_level)
-        m, lo, hi = mean_ci((bins - ref_v) / g, cfg.ci_level)
-        half = np.sqrt((0.5 * (hi - lo)) ** 2 + (ref_h / g) ** 2)
-        return dict(G=float(m), lo=float(m - half), hi=float(m + half), abs=float(Ga), abs_lo=float(Ga_lo),
-                    abs_hi=float(Ga_hi), ref=ref_v, nbins=len(bins), sigma=float(np.mean(bins)))
+        blocks = _interior_series(stack, im)[L['prof_plat']]
+        s = float(np.mean(bins))
+        h = uni.block_half(blocks, bins, cfg.ci_level)
+        m, half = (s - ref_v) / g, np.hypot(h, ref_h) / abs(g)
+        return dict(G=float(m), lo=float(m - half), hi=float(m + half), abs=s / g, abs_lo=float(s / g - h / abs(g)),
+                    abs_hi=float(s / g + h / abs(g)), ref=ref_v, nbins=len(bins), nblocks=len(blocks), sigma=s)
 
     if L.get('prof_net') is not None:
         rv = Rf['net_xz_int'] if (sub and 'net_xz_int' in Rf) else 0.0
         rh = Rf['net_xz_int_half'] if (sub and 'net_xz_int_half' in Rf) else 0.0
-        L['G']['net'] = _est(L['prof_net_plat']['xz'][im], rv, rh)
+        L['G']['net'] = _est(L['prof_net_plat']['xz'][im], L['prof_net']['xz'], rv, rh)
         L['G']['net']['pore'] = L['pore_plat']['xz']
     if pp is not None:
         rv = Rf['sp_xz_int'] if sub else 0.0
         rh = Rf['sp_xz_int_half'] if sub else 0.0
-        L['G']['pp'] = _est(L['prof_p_plat']['xz'][im], rv, rh)
+        L['G']['pp'] = _est(L['prof_p_plat']['xz'][im], pp['stack']['xz'], rv, rh)
         if 'net' in L['G']:
             sn = L['G']['net']['sigma']
             L['G']['pp']['solvent_share'] = float((sn - L['G']['pp']['sigma']) / max(abs(sn), 1e-30))
@@ -1212,7 +1216,7 @@ def load_level(cfg, R, lvl, verbose=True, phase='c'):
         if Gd:
             say(f"  {name} = {Gd['G']:.4f} [{Gd['lo']:.4f}, {Gd['hi']:.4f}]  ({how}"
                 + (f"; ref {Gd['ref']:+.5f} subtracted; absolute {Gd.get('abs', np.nan):.4f}" if sub else '')
-                + (f"; {Gd['nbins']} bins" if 'nbins' in Gd else '')
+                + (f"; {Gd['nbins']} bins, CI from {Gd['nblocks']} time blocks" if 'nbins' in Gd else '')
                 + (f"; solvent share of sigma'_xz {Gd['solvent_share']:+.1%}" if 'solvent_share' in Gd else '') + ')')
 
     # ---- normal stress differences and P_th from the bulk tensors (static bulk groups) ----

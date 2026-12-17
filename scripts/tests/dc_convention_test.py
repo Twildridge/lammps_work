@@ -235,12 +235,9 @@ def main(D=0.10, tol=0.10):
               f"({F['Dc'] / D:.3f} x true, R^2 {F['R2']:.4f});  trace D_c = {T['Dc']:.4f}  ({T['Dc'] / D:.3f} x true, R^2 {T['R2']:.4f});  "
               f"L_0 = {F['L0']:.1f} (full thickness), tau_1 = L_0^2/(pi^2 D_c) = {tau1:.0f} tau")
     Fu, tau1 = unload(D)
-    T, Pf = Fu['trace'], Fu['prof']
-    out['unload trace (dL_inf fixed)'] = T['Dc']
-    out['unload trace (dL_inf free)'] = T['Dc_free']
+    Pf = Fu['prof']                       # the thickness-trace fits were removed 2026-11-21
     out['unload profile'] = Pf['Dc']
-    print(f"unload (fit_Dc_unload):  thickness trace D_c = {T['Dc']:.4f} ({T['Dc'] / D:.3f} x true, R^2 {T['R2']:.4f}; dL_inf free: "
-          f"{T['Dc_free']:.4f}, dL_inf {T['dL_inf_free']:.2f} vs {Fu['dL_inf_ref']:.2f});  profile D_c = {Pf['Dc']:.4f} "
+    print(f"unload (fit_Dc_unload):  profile D_c = {Pf['Dc']:.4f} "
           f"({Pf['Dc'] / D:.3f} x true, R^2 {Pf['R2']:.4f}, first {Pf['n_tau1_fit']:.1f} tau_1; whole {Pf['Dc_all']:.4f});  "
           f"L = {Fu['L']:.1f} (compressed thickness), tau_1 = L^2/(pi^2 D_c) = {tau1:.0f} tau")
     bad = {k: v for k, v in out.items() if abs(v / D - 1.0) > tol}

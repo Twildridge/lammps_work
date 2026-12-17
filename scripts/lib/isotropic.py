@@ -467,14 +467,13 @@ def load_reference(cfg, verbose=True):
             Sx['pore'] = float(np.mean(pore))
             im = A['interior']
             Sx['net_interior'] = float(np.nanmean(Sx['net_m'][im])) if im.any() else np.nan
-            _, ilo, ihi = mean_ci(Sx['net_m'][im], cfg.ci_level) if im.sum() > 1 else (np.nan, np.nan, np.nan)
-            Sx['net_interior_half'] = float(0.5 * (ihi - ilo)) if np.isfinite(ihi) else 0.0
+            Sx['net_interior_half'] = uni.block_half(uni.interior_series(net, im), Sx['net_m'][im], cfg.ci_level)   # time blocks (2026-12-16)
         Pn = uni._tr3(st, 'net')
         Pm = np.nanmean(Pn, axis=0)
         im = A['interior']
         A['Pi_ref'] = float(np.nanmean(Pm[im])) if im.any() else np.nan
-        _, ilo, ihi = mean_ci(Pm[im], cfg.ci_level) if im.sum() > 1 else (np.nan, np.nan, np.nan)
-        A['Pi_ref_half'] = float(0.5 * (ihi - ilo)) if np.isfinite(ihi) else 0.0
+        A['Pi_series'] = uni.interior_series(Pn, im)
+        A['Pi_ref_half'] = uni.block_half(A['Pi_series'], Pm[im], cfg.ci_level)
         if dens is not None:
             rho_m = np.nanmean(dens['n'], axis=0)
             A['rho_s0'] = float(np.nanmean(rho_m[A['bw']])) if A['bw'].any() else float(np.nanmax(rho_m))
@@ -683,15 +682,15 @@ def load_level(cfg, R, lvl, verbose=True):
         A['Pi_series'] = np.array([np.nanmean(Pn[i][im]) for i in range(n)])
         pib = A['Pi_plat'][im]
         pib = pib[np.isfinite(pib)]
-        A['Pi_int'], plo, phi = mean_ci(pib, cfg.ci_level)
-        A['Pi_int'], A['Pi_half'] = float(A['Pi_int']), float(0.5 * (phi - plo))
+        # CI (2026-12-16): the t-interval over the plateau's time blocks, as for the uniaxial M (was the scatter over the bins)
+        A['Pi_int'], A['Pi_half'] = float(np.mean(pib)), uni.block_half(A['Pi_series'][L['plat'][:n]], pib, cfg.ci_level)
         ref = Ra['Pi_ref'] if (cfg.K_SUBTRACT_REF and np.isfinite(Ra['Pi_ref'])) else 0.0
         ref_h = Ra['Pi_ref_half'] if cfg.K_SUBTRACT_REF else 0.0
         A['K_ref'] = ref
         A['K_abs'], A['K_abs_lo'], A['K_abs_hi'] = (A['Pi_int'] / eps, (A['Pi_int'] - A['Pi_half']) / eps,
                                                     (A['Pi_int'] + A['Pi_half']) / eps)
-        half = np.sqrt(A['Pi_half'] ** 2 + ref_h ** 2) / eps
         A['K'] = (A['Pi_int'] - ref) / eps
+        half = np.sqrt(A['Pi_half'] ** 2 + ref_h ** 2 + (A['K'] * L['eps_half']) ** 2) / eps      # with the strain's error, as M (2026-12-16)
         A['K_lo'], A['K_hi'], A['K_nbins'] = A['K'] - half, A['K'] + half, int(len(pib))
         # isotropy: each normal component's increment against the mean (the deviator)
         A['dsig'] = {c: float(np.nanmean(st[c]['net_plat'][im]) - st[c]['ref_net']) for c in COMPONENTS}
@@ -755,8 +754,8 @@ def load_level(cfg, R, lvl, verbose=True):
         L['K_pl_ref'] = 'measured' if have else ('absent' if sub else 'off')
         L['P_ref'] = float(R['P_ref']) if have else 0.0
         if have:
-            half = np.sqrt(((p['hi'] - p['lo']) / 2) ** 2 + ((R['P_ref_hi'] - R['P_ref_lo']) / 2) ** 2) / eps
             L['K_pl'] = (p['mean'] - R['P_ref']) / eps
+            half = np.sqrt(((p['hi'] - p['lo']) / 2) ** 2 + ((R['P_ref_hi'] - R['P_ref_lo']) / 2) ** 2 + (L['K_pl'] * L['eps_half']) ** 2) / eps
             L['K_pl_lo'], L['K_pl_hi'] = L['K_pl'] - half, L['K_pl'] + half
         else:
             L['K_pl'], L['K_pl_lo'], L['K_pl_hi'] = L['K_pl_abs'], L['K_pl_abs_lo'], L['K_pl_abs_hi']
@@ -821,6 +820,7 @@ def load_level(cfg, R, lvl, verbose=True):
         say(f"    D_m (displacement profiles, joint) = {F['Dm']:.4f} sigma^2/tau  (R^2 {F['prof_joint']['R2']:.3f}; "
             f"tau_1 = L^2/(3 pi^2 D_m) = {F['tau1']:.0f} tau; profile blocks {F['block_T']:.0f} tau)"
             + ('   <-- at a search bound' if F['prof_joint']['at_bound'] else ''))
+        say(f"    D_m interval [{F['Dm_lo']:.4f}, {F['Dm_hi']:.4f}] = noise [{F['Dm_noise'][0]:.4f}, {F['Dm_noise'][1]:.4f}] (blocks of {F['boot_block']} profiles) (+) the range of the per-axis fits")
         say('    D_m per axis: ' + '   '.join(f"{a}: {Pa['Dm']:.4f} (R^2 {Pa['R2']:.3f})" + (' <-- bound' if Pa['at_bound'] else '') for a, Pa in F['prof'].items()))
         if _dm_warning(F):
             say('    ' + _dm_warning(F))
@@ -1846,7 +1846,7 @@ def print_summary(cfg, levels):
     if cfg.RELAX_SYS:
         print('  delta_sys = (plate plateau - fitted tail asymptote) / eps_vol;  * = larger than the K_net half-width')
     if any(L.get('Dm') is not None for L in levels):
-        print('  D_m = diffusivity of the FREE re-swelling after the hold (deck Phase 2c; joint displacement-profile fit, bracket = the range of the per-axis fits, not a CI);'
+        print('  D_m = diffusivity of the FREE re-swelling after the hold (deck Phase 2c; joint displacement-profile fit, bracket = 95 % noise (+) the range of the per-axis fits);'
               '  kappa = D_m / K_net' + (';  D_c = (M/K) D_m = the confined diffusivity a uniaxial hold would show' if cfg.M_REF is not None else ''))
         if any(L.get('Dm') is not None and _dm_warning(L['Dm']) for L in levels):
             print('  ! = flagged: the per-axis fits disagree by more than DM_AXIS_SPREAD or the profile blocks are longer than tau_1 -- not a measurement')
@@ -2096,7 +2096,8 @@ def fit_Dm_unload(cfg, R, L, U):
         prof[a] = dict(Dm=D, at_bound=at_bound, R2=float(1.0 - ss / ss_t) if ss_t > 0 else np.nan, amps=coef, consts=consts,
                        zeta=zeta, z=z[ok], t=tfit, t_ref=float(tb[i0]), y=Yb, model=mc + ym[:, None], L=La_, kk=kk, W=Wb,
                        lo_c=lo_c, Lc=Lc, n_blocks=nB, fine=bool(d.get('fine')), proj=proj, decay=decay, growth=growth,
-                       resid=resid, tau1_axis=1.0 / (D * np.pi ** 2 * (1 / La_ ** 2 + 1 / Lb ** 2 + 1 / Lc2 ** 2)))
+                       resid=resid, S0=S0, Aj=lambda D_, f_=resid: f_(D_)[1],
+                       rj=lambda D_, f_=resid, Y_=Yb - ym[:, None]: Y_ - f_(D_)[2], tau1_axis=1.0 / (D * np.pi ** 2 * (1 / La_ ** 2 + 1 / Lb ** 2 + 1 / Lc2 ** 2)))
         fns[a] = resid
         ss_tot += ss_t
     if not prof:
@@ -2105,9 +2106,14 @@ def fit_Dm_unload(cfg, R, L, U):
     ssj = sum(fn(Dj)[0] for fn in fns.values())
     out['prof_joint'] = dict(Dm=Dj, at_bound=atb, R2=float(1.0 - ssj / ss_tot) if ss_tot > 0 else np.nan, axes=list(prof))
     out['prof'] = prof
-    # headline = the joint fit; its range = the per-axis fits (their spread, not a confidence interval)
+    # headline = the joint fit.  Interval (2026-12-16): the residual bootstrap of the joint fit, the same resampled blocks on
+    # all axes (+) the range of the per-axis fits.  The axes differ partly through that noise, so it is on the wide side.
+    parts = [dict(shapes=list(Pa['S0']), r=list(Pa['rj'](Dj)), A=Pa['Aj'](Dj), dec=Pa['growth']) for Pa in prof.values()]
+    noise = uni.bootstrap_D(parts, Dj, cfg.ci_level)
     per = np.array([Pa['Dm'] for Pa in prof.values()])
-    out['Dm'], out['Dm_lo'], out['Dm_hi'] = Dj, float(min(per.min(), Dj)), float(max(per.max(), Dj))
+    out['Dm'], out['Dm_ax'] = Dj, (float(min(per.min(), Dj)), float(max(per.max(), Dj)))
+    out['Dm_lo'], out['Dm_hi'] = uni.add_spread(Dj, noise, *out['Dm_ax'])
+    out['Dm_noise'], out['boot_block'] = (noise['lo'], noise['hi']), noise['block']
     out['axis_spread'] = float(per.max() / per.min()) if per.min() > 0 else np.inf
     out['consistent'] = bool(len(per) > 1 and out['axis_spread'] <= float(cfg.DM_AXIS_SPREAD)
                              and not atb and not any(Pa['at_bound'] for Pa in prof.values()))
@@ -2159,7 +2165,7 @@ def fig_Dm(cfg, R, L):
     gs = fig.add_gridspec(1, len(axs_) + 1, width_ratios=[1.0] * len(axs_) + [0.95])
     warn = _dm_warning(F)
     fig.suptitle(f"Free re-swelling after the hold (level _c{L['lvl']}, files _u{L['lvl']}):  $D_m$ = {sig(F['Dm'])} $\\sigma^2/\\tau$ "
-                 f"(joint profile fit; per axis {sig(F['Dm_lo'])} to {sig(F['Dm_hi'])}),  $\\tau_1 = L^2/(3\\pi^2 D_m)$ = {F['tau1']:.0f} $\\tau$"
+                 f"[{sig(F['Dm_lo'])}, {sig(F['Dm_hi'])}] (joint profile fit; per axis {sig(F['Dm_ax'][0])} to {sig(F['Dm_ax'][1])}),  $\\tau_1 = L^2/(3\\pi^2 D_m)$ = {F['tau1']:.0f} $\\tau$"
                  f"   |   {cfg.sim_name}" + (f"\n{warn}" if warn else ''), fontsize=13, fontweight='bold', color=WONG['vermillion'] if warn else 'k')
     cmap = plt.cm.viridis
     tf_all = np.concatenate([Pa['t'] for Pa in F['prof'].values()])
@@ -2229,13 +2235,13 @@ def fig_Dm_time(cfg, R, L):
         ax.grid(alpha=0.3); axr.grid(alpha=0.3)
         ax.legend(fontsize=9, loc='best')
     fig.suptitle(f"Re-swelling profile fit against time, level _c{L['lvl']}  |  {cfg.sim_name}\n"
-                 f"joint $D_m$ = {sig(F['Dm'])}, per axis {sig(F['Dm_lo'])} to {sig(F['Dm_hi'])}" + (f"\n{warn}" if warn else ''),
+                 f"joint $D_m$ = {sig(F['Dm'])} [{sig(F['Dm_lo'])}, {sig(F['Dm_hi'])}], per axis {sig(F['Dm_ax'][0])} to {sig(F['Dm_ax'][1])}" + (f"\n{warn}" if warn else ''),
                  fontsize=12, fontweight='bold', color=WONG['vermillion'] if warn else 'k')
     return _save(fig, cfg, 'Dm_reswelling_time', L['lvl'])
 
 
 def fig_Dm_sweep(cfg, R, levels):
-    """(a) D_m vs volumetric strain: the joint displacement-profile fit (filled; bar = the range of the per-axis fits,
+    """(a) D_m vs volumetric strain: the joint displacement-profile fit (filled; bar = noise (+) the range of the per-axis fits,
     hollow where the level is flagged), the per-axis fits as small crosses; (b) kappa = D_m / K per level."""
     hd = [L for L in _usable(levels) if L.get('Dm') is not None]
     if not hd:
@@ -2248,7 +2254,7 @@ def fig_Dm_sweep(cfg, R, levels):
     hi = np.array([L['Dm']['Dm_hi'] for L in hd])
     good = np.array([not _dm_warning(L['Dm']) for L in hd])
     axD.errorbar(eps, Dm, yerr=[np.clip(Dm - lo, 0, None), np.clip(hi - Dm, 0, None)], fmt='-', color='k', lw=1.6, capsize=5)
-    axD.plot(eps[good], Dm[good], 'o', color='k', ms=9, label='joint displacement-profile fit (bar: range of the per-axis fits)')
+    axD.plot(eps[good], Dm[good], 'o', color='k', ms=9, label='joint displacement-profile fit (bar: 95 % noise and the spread of the axes)')
     if (~good).any():
         axD.plot(eps[~good], Dm[~good], 'o', color='k', mfc='white', ms=9, label='flagged: axes disagree or blocks longer than $\\tau_1$')
     for a in cfg.AXES[:3]:
@@ -2266,7 +2272,7 @@ def fig_Dm_sweep(cfg, R, levels):
     klo = np.array([L.get('kappa_lo', np.nan) for L in hd])
     khi = np.array([L.get('kappa_hi', np.nan) for L in hd])
     axK.errorbar(eps, ka, yerr=[np.clip(ka - klo, 0, None), np.clip(khi - ka, 0, None)], fmt='s-', color=WONG['green'], lw=2, ms=9, capsize=5,
-                 label=r'$\kappa = D_m / K_{\rm network}$ (bar: per-axis $D_m$ range and the $K$ interval)')
+                 label=r'$\kappa = D_m / K_{\rm network}$ (bar: the $D_m$ and $K$ intervals)')
     axK.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
     axK.set_ylabel(r'$\kappa = D_m/K$  ($\sigma^4/(\epsilon\,\tau)$)')
     axK.set_title(r'(b) mobility $\kappa$ from the same run', fontsize=14)
