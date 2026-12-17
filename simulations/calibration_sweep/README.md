@@ -129,6 +129,10 @@ fits φ_f^th and λ(φ_p,P), and writes `scripts/calibration/calibration_lambda_
 notebooks load the file that `CALIBRATION_JSON` in `lib/volfrac.py` names
 (`volfrac.load_calibration()`); change that line to move them to another network.
 
+A resubmitted run has the file names of the old one. The sync therefore moves local files whose box
+trace is not written every `BOX_FREQ` steps to `superseded/` in that folder, with their Voronoi
+cache rows dropped, and downloads the new ones.
+
 ## Engine notes
 
 `pure_polymer.lmp` (mixed + polymer boxes) runs the barostat **aniso** and `pure_solvent.lmp`

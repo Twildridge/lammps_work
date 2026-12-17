@@ -49,8 +49,8 @@ def _grid_from_driver(path=DRIVER):
     return dict(snapshot=var('BASE_SNAPSHOT'), pressures=var('PRESSURES').split(),
                 nf_grid=[int(v) for v in var('NF_GRID').split()], nreps=int(var('NREPS')),
                 steps=int(var('CALIB_STEPS')), steps_lowp=int(var('CALIB_STEPS_LOWP')),
-                lowp_max=float(var('LOWP_MAX')), interaction=var('INTERACTION'),
-                pure=var('PURE_INTERACTION'), source=Path(path).name)
+                lowp_max=float(var('LOWP_MAX')), box_freq=int(var('BOX_FREQ')),
+                interaction=var('INTERACTION'), pure=var('PURE_INTERACTION'), source=Path(path).name)
 
 
 def _grid_from_config(path):
@@ -63,6 +63,7 @@ def _grid_from_config(path):
     return dict(snapshot=d['snapshot'], pressures=d['pressures'].split(),
                 nf_grid=[int(v) for v in d['nf_grid'].split()], nreps=int(d['nreps']),
                 steps=int(st.group(1)), steps_lowp=int(st.group(2)), lowp_max=float(st.group(3)),
+                box_freq=int(d.get('box_freq', 10000)),       # 10000 before 2026-12-17
                 interaction=mix, pure=pure, source=Path(path).name)
 
 
@@ -120,16 +121,21 @@ class Sweep:
         return [(P, nf, rep) for P in self.pressures for nf in self.nf_grid
                 for rep in range(1, self.nreps + 1)]
 
-    def files(self):
+    def run_files(self):
+        """The files of every run, one list per run, its box_dimensions file last."""
         out = []
         for P in self.pressures:
-            runs = [self.run('polymer', P)]
+            def add(run, *dump):
+                out.append([*dump, self.ptens(P, run), self.box(P, run)])
+            add(self.run('polymer', P))
             for nf in self.nf_grid:
                 for rep in range(1, self.nreps + 1):
-                    runs += [self.run('mixed', P, nf, rep), self.run('solvent', P, nf, rep)]
-                    out.append(self.dump(P, nf, rep))
-            out += [f(P, r) for r in runs for f in (self.box, self.ptens)]
+                    add(self.run('mixed', P, nf, rep), self.dump(P, nf, rep))
+                    add(self.run('solvent', P, nf, rep))
         return out
+
+    def files(self):
+        return [f for run in self.run_files() for f in run]
 
     @property
     def n_p(self):
@@ -159,9 +165,56 @@ ls sweep_manifest/sweep_config_*.txt 2>/dev/null
 """
 
 
+def _box_cadence(path):
+    """Steps between the first two rows of a box_dimensions file (None when it has fewer)."""
+    steps = []
+    with open(path) as f:
+        for line in f:
+            if line.strip() and not line.startswith('#'):
+                steps.append(int(float(line.split()[0])))
+                if len(steps) == 2:
+                    return steps[1] - steps[0]
+    return None
+
+
+def _forget_dumps(sweep, names):
+    """Drop dumps from the Voronoi cache: their file was replaced by one of the same name."""
+    path = sweep.data_dir / 'voronoi_cache.csv'
+    if names and path.exists():
+        cache = pd.read_csv(path)
+        if cache['file'].isin(names).any():
+            cache[~cache['file'].isin(names)].to_csv(path, index=False)
+
+
+def set_aside_outdated(sweep):
+    """Move local files of an earlier submission of the same grid to <data_dir>/superseded/.
+
+    A resubmitted run has the file names of the old one (P = 1.50 was redone on 2026-12-17), so
+    an existing file says nothing about which run it is from. The box file does: its cadence is
+    the sweep's BOX_FREQ. A run without a current box file is taken as not downloaded; sync
+    fetches the box file of a run last, so this also covers a download that was interrupted."""
+    moved = []
+    for run in sweep.run_files():
+        box = run[-1]
+        if box.exists() and _box_cadence(box) == sweep.box_freq:
+            continue
+        for f in run:
+            if f.exists():
+                dest = sweep.data_dir / 'superseded' / f.parent.name / f.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                f.replace(dest)
+                moved.append(f.name)
+    _forget_dumps(sweep, moved)
+    if moved:
+        print(f'{len(moved)} local file(s) are from an earlier submission of this sweep (box size not written '
+              f"every {sweep.box_freq} steps) or incomplete: moved to {sweep.data_dir / 'superseded'}")
+
+
 def sync(sweep, enable=True):
     """Download this network's missing files from Expanse: finished runs only, straight from
-    the run folders. Logs in only when something is missing."""
+    the run folders. Logs in only when something is missing. Files of an earlier submission
+    of the same grid are set aside first and downloaded again."""
+    set_aside_outdated(sweep)
     missing = {f.name: f for f in sweep.files() if not f.exists()}
     n = len(sweep.files())
     if not missing:
@@ -179,7 +232,9 @@ def sync(sweep, enable=True):
     for path in out.split('\n'):
         if path.strip():
             remote.setdefault(path.rsplit('/', 1)[-1], path.strip())      # newest run wins
-    todo = [(p, missing[b]) for b, p in remote.items() if b in missing]
+    # in the order of run_files(): the box file of a run last (set_aside_outdated relies on it)
+    todo = [(remote[b], f) for b, f in missing.items() if b in remote]
+    _forget_dumps(sweep, [f.name for _, f in todo])
     todo += [(p, sweep.data_dir / b) for b, p in remote.items()
              if b.startswith('sweep_config_') and not (sweep.data_dir / b).exists()]
     print(f'{len(todo)} finished file(s) to download')
