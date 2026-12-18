@@ -17,6 +17,7 @@ KNOBS=(
     seat_support seat_frac seat_vel seat_hold_steps damp_ramp               # permeation, seating on the support + damper through the ramp (2026-11-24)
     chempot chempot_frames chempot_min_every                                # permeation, position dumps for the solvent chemical potential (2026-12-09)
     drive_split hold_auto seat_mode seat_gap_rg disp_fine_nfreq disp_fine_bin   # compression decks
+    series_freq                                                             # fine-cadence stress series for the error analysis (compression, isotropic, permeation; 0 = off)
     unload unload_steps unload_margin                                       # compression / shear unload
     save_strained                                                           # strained-state restart at the end of each hold (default 1; 0 = off)
     snap_data                                                               # isotropic_compression: snapshot data files, 1 = reference + first level (default), 2 = every level, 0 = off

@@ -288,6 +288,10 @@ LAMMPS gotchas these tests caught:
 - An apostrophe inside a double-quoted `print` line stops LAMMPS with "Unmatched single quote".
 - A `fix ave/chunk` (`ave one`) removed in mid-window leaves its lock on the chunk/atom compute, and the next fix on that compute stops LAMMPS with "Two fix commands using same compute chunk/atom command in incompatible ways". The fine and drive-stage displacement fixes of the two compression decks therefore make their compute with the fix and delete it with it (2026-11-21). Likewise the Phase 2v displacement logger has its own compute (`chunk_zv_polymer`), deleted after the stage.
 
+- A fix on a chunk/atom compute that is removed in mid-window applies to every such fix, not only `ave/chunk`. The fine-cadence stress series (2026-12-18, below) therefore has its own chunk/atom and reduce/chunk computes per stage.
+
+**Fine-cadence stress series (`series_freq`, 2026-12-18).** `uniaxial_compression`, `isotropic_compression` and `uniaxial_permeation` write, in every hold (permeation: the constant-pressure drive), the σ_zz and σ_xx profiles of polymer and solvent (isotropic: xx, yy, zz along z) as one block per `series_freq` steps, and `thermo_series` (temperature, potential and kinetic energy of the same blocks). Default 5000 steps (25 τ); `SERIES_FREQ=0` in a batch turns it off. The samples are taken on the steps the profile fixes already use, so the stress/atom computes run no more often. The files (`sigma{zz,xx}_{polymer,solvent}_series_*`, `thermo_series_*`) come down with the notebooks' sync as optional files and feed `error_analysis.ipynb`. In a smoke test pass a `series_freq` that does not divide the hold (300 against 2000), so the stage ends in mid-window.
+
 **`uniaxial_compression` with the Phase 2c unload** (`lmp -sf omp -pk omp 8`, 290k-atom file, 28 min):
 
 ```

@@ -272,6 +272,17 @@ variable disp_drive_nfreq   index 1000
 variable disp_drive_nrepeat equal floor(${disp_drive_nfreq}/v_disp_fine_nevery)
 variable disp_drive_nf      equal v_disp_fine_nevery*v_disp_drive_nrepeat
 
+# ----- fine-cadence stress series for the error analysis (2026-12-18) -----
+# The avg_sigma* profiles are one block per hold/20, so a plateau window holds 5 of them: enough for an average of
+# block averages, too few to show that the blocks are long against the stress correlation time.  With series_freq > 0
+# every hold also writes the same sigma_zz and sigma_xx profiles of polymer and solvent as one block per series_freq
+# steps (files sigma{zz,xx}_{polymer,solvent}_series), and thermo_series (temperature, potential and kinetic energy
+# on the same blocks).  lib/errors.py forms the interior network stress from them and reads its statistical
+# inefficiency (Allen and Tildesley section 8.4.1).  Sampled on the avg_sigma* steps (nevery_stress), so stress/atom
+# is not computed more often.  The series fixes have their OWN chunk/atom computes, made and deleted with them (the
+# lock note above): the hold is aligned to nfreq_stress, not to the series window.  0 = off.
+variable series_freq    index 5000
+
 variable skip_widom index 1
 variable num_widom_frames equal 50
 variable nfreq_widom_dump equal floor(${nsteps}/v_num_widom_frames)
@@ -287,6 +298,10 @@ variable nr_lo equal (v_nrepeat_raw>v_nrepeat_min)*v_nrepeat_raw+(v_nrepeat_raw<
 variable nrepeat_stress equal (v_nr_lo<v_nrepeat_max)*v_nr_lo+(v_nr_lo>=v_nrepeat_max)*v_nrepeat_max
 variable nevery_stress equal floor(v_nfreq_raw/v_nrepeat_stress)
 variable nfreq_stress  equal v_nevery_stress*v_nrepeat_stress
+# blocks of the fine-cadence stress series (series_freq): whole multiples of nevery_stress
+variable ser_nr         equal floor(v_series_freq/v_nevery_stress)
+variable ser_nrepeat    equal (v_ser_nr>1)*v_ser_nr+(v_ser_nr<=1)
+variable ser_nfreq      equal v_nevery_stress*v_ser_nrepeat
 print ">>> Stress (baseline from nsteps): nevery=${nevery_stress} nrepeat=${nrepeat_stress} nfreq=${nfreq_stress}"
 print ">>> Mode: COMPRESSION, TWO-PISTON (load piston loads the gel; wet pistons hold the bath at P_target)"
 
@@ -442,6 +457,8 @@ fix freeze_load  piston_load  setforce 0.0 0.0 0.0
 # c_mobile_temp = physical temperature of the thermostatted group (see the
 # one-piston decks).  press / c_mobile_press include the vacuum margins -> meaningless.
 compute mobile_temp mobile temp
+compute ser_ke all ke                 # kinetic and potential energy for thermo_series (series_freq)
+compute ser_pe all pe
 compute mobile_press all pressure thermo_temp pair bond
 thermo_style custom step c_mobile_temp pe ke etotal press c_mobile_press vol lx ly lz
 thermo_modify lost warn
@@ -1278,6 +1295,22 @@ if "${disp_fine_nfreq} > 0" then &
     "compute chunk_z_poly_dfine polymer chunk/atom bin/1d z lower ${disp_fine_bin}" &
     "fix avg_disp_z_poly_fine all ave/chunk ${disp_fine_nevery} ${disp_fine_nrepeat} ${disp_fine_nf} chunk_z_poly_dfine v_uz_poly file output_files/displacement_data/disp_z_polymer_fine_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat"
 
+if "${series_freq} > 0" then &
+    "print '>>> [strain=${compressions}] stress series: one block per ${ser_nfreq} steps (nevery=${nevery_stress} nrepeat=${ser_nrepeat})'" &
+    "compute chunk_z_ser_pzz polymer chunk/atom bin/1d z lower ${binWidth}" &
+    "compute chunk_z_ser_szz solvent chunk/atom bin/1d z lower ${binWidth}" &
+    "compute chunk_z_ser_pxx polymer chunk/atom bin/1d z lower ${binWidth}" &
+    "compute chunk_z_ser_sxx solvent chunk/atom bin/1d z lower ${binWidth}" &
+    "compute ser_pzz polymer reduce/chunk chunk_z_ser_pzz sum v_sigma_p_zz" &
+    "compute ser_szz solvent reduce/chunk chunk_z_ser_szz sum v_sigma_s_zz" &
+    "compute ser_pxx polymer reduce/chunk chunk_z_ser_pxx sum v_sigma_p_xx" &
+    "compute ser_sxx solvent reduce/chunk chunk_z_ser_sxx sum v_sigma_s_xx" &
+    "fix ser_pzz all ave/time ${nevery_stress} ${ser_nrepeat} ${ser_nfreq} c_ser_pzz mode vector file output_files/stress_data/sigmazz_polymer_series_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat" &
+    "fix ser_szz all ave/time ${nevery_stress} ${ser_nrepeat} ${ser_nfreq} c_ser_szz mode vector file output_files/stress_data/sigmazz_solvent_series_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat" &
+    "fix ser_pxx all ave/time ${nevery_stress} ${ser_nrepeat} ${ser_nfreq} c_ser_pxx mode vector file output_files/stress_data/sigmaxx_polymer_series_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat" &
+    "fix ser_sxx all ave/time ${nevery_stress} ${ser_nrepeat} ${ser_nfreq} c_ser_sxx mode vector file output_files/stress_data/sigmaxx_solvent_series_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat" &
+    "fix ser_thermo all ave/time ${nevery_stress} ${ser_nrepeat} ${ser_nfreq} c_mobile_temp c_ser_pe c_ser_ke title2 '# TimeStep T_mobile PE KE   (block-averaged)' file output_files/stress_data/thermo_series_${dataname}_${interaction}_${hold_tag}_c${compressions}.dat"
+
 variable hold_steps equal (floor(($(step)+${hold_len}-1)/${nfreq_stress})+1)*${nfreq_stress}-$(step)
 print ">>> [strain=${compressions}] measurement HOLD (load piston frozen, stress relaxes) for ${hold_steps} steps (>= hold_len=${hold_len}, aligned to nfreq_stress=${nfreq_stress})"
 run ${hold_steps}
@@ -1286,6 +1319,10 @@ run ${hold_steps}
 unfix avg_disp_z_poly
 unfix avg_disp_z_poly_cum
 if "${disp_fine_nfreq} > 0" then "unfix avg_disp_z_poly_fine" "uncompute chunk_z_poly_dfine"
+if "${series_freq} > 0" then &
+    "unfix ser_thermo" "unfix ser_sxx" "unfix ser_pxx" "unfix ser_szz" "unfix ser_pzz" &
+    "uncompute ser_sxx" "uncompute ser_pxx" "uncompute ser_szz" "uncompute ser_pzz" &
+    "uncompute chunk_z_ser_sxx" "uncompute chunk_z_ser_pxx" "uncompute chunk_z_ser_szz" "uncompute chunk_z_ser_pzz"
 unfix avg_P_res
 unfix avg_solv_density_fpp
 unfix avg_solv_density_ffp

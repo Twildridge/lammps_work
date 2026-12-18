@@ -39,6 +39,7 @@ Rule (same as `lammps_data_files_local/`): a notebook or script lives here while
 | `isotropic_compression_single.ipynb`, `isotropic_compression_sweep.ipynb` | Bulk modulus K from the `isotropic_compression` hold and D_m = (K/M) D_c, κ = D_m/K from its free re-swelling unload (2026-10-28). |
 | `chain_length_comparison.ipynb` (2026-11-03) | The beads-per-strand sweep: the equilibration traces of `simulations/chain_length_testing` (Rg, thickness, box, where the Rg-plateau halt fired) and the compression observables (M, G, φ_s) of every N against N with fitted power laws; code in `lib/chain_length.py` (`sync_equilibration` pulls each N's volume_data traces + `log.lammps` from Expanse into `flow_data_local/raw_data/chain_length/<run dir>/` in one login), the compression runs loaded through `lib/compare.py`. |
 | `manuscript_figures.ipynb` | The figures being prepared for the paper, each editable in its cell (`lib/manuscript.py`: text, fonts, size, limits, legends; global settings at the top). Formerly `cross_deck_comparison.ipynb`; its D_c(φ_s), κ(φ_s) and EOS figures are at the end. |
+| `error_analysis.ipynb` | Statistical-inefficiency plots (Allen and Tildesley Fig. 8.2) for the series behind the reported numbers, one figure per deck (`lib/errors.py`). |
 | `calibration_analysis.ipynb` | φ_f calibration / PMV sweep (`lib/calib_sweep.py`; `calibration/` holds one λ table and summary figure per network, and `CALIBRATION_JSON` in `lib/volfrac.py` names the one the notebooks apply). |
 
 ## Folders

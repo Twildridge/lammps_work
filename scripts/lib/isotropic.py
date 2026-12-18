@@ -19,7 +19,7 @@ the compression notebooks estimate M:
     profile axis; the headline value is their mean;
   * M_piston  <-> K_plates  = (<P_plates>_plateau - P_plates,ref) / eps_vol, P_plates = the mean
     over the six plates of the compressive load / face area, read over the longest drift-free
-    trailing window with the same circular block bootstrap;
+    trailing window with the same run-average error (statistical inefficiency, lib/errors.py);
   * every K is an INCREMENT from the measured eps_vol = 0 reference window (K_SUBTRACT_REF),
     i.e. a slope, like M;
   * eps_vol is the MEASURED plate strain 1 - prod(1 - closure_i / L0_i), L0_i = seated plate gap
@@ -56,7 +56,7 @@ the compression notebooks estimate M:
   * closure: with M from the uniaxial run (M_REF), G = (3/4)(M - K) and D_c = (M/K) D_m, the
     confined diffusivity this gel would show in a uniaxial hold.
 
-Shared machinery (style, readers, block bootstrap, plateau window, tail fit, Terzaghi split,
+Shared machinery (style, readers, run average, plateau window, tail fit, Terzaghi split,
 the consolidation fit, smart_legend, the Expanse puller and the PROFILE FIGURES) is
 uniaxial.py's; nothing statistical is re-implemented here.  The profile figures are
 uniaxial's own functions, handed a per-axis "view" of the data (see view()).
@@ -104,7 +104,7 @@ import volfrac       # noqa: E402  (scripts/lib/volfrac.py -- Voronoi + lambda c
 WONG, EVO_CMAP = uni.WONG, uni.EVO_CMAP
 level_color, setup_style = uni.level_color, uni.setup_style
 sig, fmt_step, fmt_val_unc, fmt_ci, fmt_mu = uni.sig, uni.fmt_step, uni.fmt_val_unc, uni.fmt_ci, uni.fmt_mu
-mean_ci, block_bootstrap_ci, plateau_window, relax_tail = (uni.mean_ci, uni.block_bootstrap_ci,
+mean_ci, run_mean_ci, plateau_window, relax_tail = (uni.mean_ci, uni.run_mean_ci,
                                                            uni.plateau_window, uni.relax_tail)
 smart_legend, annotate_box, robust_ylim, rolling_mean = (uni.smart_legend, uni.annotate_box,
                                                          uni.robust_ylim, uni.rolling_mean)
@@ -414,11 +414,11 @@ def load_reference(cfg, verbose=True):
     if F:
         PP = plate_pressures(cfg, F, P)
         R['plates'] = PP
-        m, lo, hi, blk, _ = block_bootstrap_ci(PP['mean'], cfg.ci_level)
+        m, lo, hi, n_ind, s_in = run_mean_ci(PP['mean'], cfg.ci_level)
         R.update(P_ref=float(m), P_ref_lo=float(lo), P_ref_hi=float(hi))
         R['P_ref_face'] = {f: float(np.mean(PP[f])) for f in PLATES}
         R['P_ref_ax'] = {a: float(np.mean(PP[a])) for a in 'xyz'}
-        say(f'reference plate preload <P_plates> = {m:.4f} [{lo:.4f}, {hi:.4f}] (n={len(PP["mean"])}, block={blk}, '
+        say(f'reference plate preload <P_plates> = {m:.4f} [{lo:.4f}, {hi:.4f}] (n={len(PP["mean"])}, s={s_in:.1f}, '
             f'area = {PP["area_mode"]});  per axis ' + '  '.join(f'{a}: {R["P_ref_ax"][a]:+.4f}' for a in 'xyz'))
     else:
         R['P_ref'] = np.nan
@@ -426,7 +426,7 @@ def load_reference(cfg, verbose=True):
     Wf = read_table(cfg.path('piston_force_avg_ref'))
     for lab, sgn in (('feed', 1.0), ('perm', -1.0)):
         if f'F_fluid_{lab}' in Wf:
-            m, lo, hi, *_ = block_bootstrap_ci(sgn * Wf[f'F_fluid_{lab}'] / R['AREA'], cfg.ci_level)
+            m, lo, hi, *_ = run_mean_ci(sgn * Wf[f'F_fluid_{lab}'] / R['AREA'], cfg.ci_level)
             R[f'P_ref_{lab}'], R[f'P_ref_{lab}_lo'], R[f'P_ref_{lab}_hi'] = float(m), float(lo), float(hi)
     if 'P_ref_feed' in R:
         say('reference wet-piston (bath) pressures: ' + '  '.join(
@@ -723,7 +723,7 @@ def load_level(cfg, R, lvl, verbose=True):
         L['P_ax'] = {a: float(np.mean(PP[a][sel])) for a in 'xyz'}
         p = L['PF']
         say(f"  plate plateau <P_plates> = {p['mean']:.4f} [{p['lo']:.4f}, {p['hi']:.4f}]  ({p['src']}; area = {PP['area_mode']}; "
-            f"auto window last {p['frac']:.0%}, n={p['n']}, block={p['block']}, tau~{p['tau']:.1f})"
+            f"auto window last {p['frac']:.0%}, n={p['n']}, s={p['s']:.1f} samples, {p['n_ind']:.0f} independent)"
             + ('  DRIFT WARNING: no drift-free window -- extend the hold' if p.get('warn') else ''))
         say('  per axis: ' + '  '.join(f'{a}: {L["P_ax"][a]:.4f}' for a in 'xyz')
             + '   per plate: ' + '  '.join(f'{f}: {L["P_face"][f]:.4f}' for f in PLATES))
@@ -856,6 +856,8 @@ _PROD = ('strain_vol', 'strain_zz', 'strain_piston', 'plate_position', 'plate_fo
 _REF = ('strain_vol_ref', 'plate_position_ref', 'plate_force_avg_ref', 'piston_position_ref', 'piston_force_avg_ref',
         'gel_dimensions_bb_ref', 'pressure_reservoirs_ref')
 _REQUIRED = ('strain_vol', 'plate_position', 'plate_force_avg', 'box_dimensions')
+# fine-cadence stress series of a hold (deck -var series_freq, 2026-12-18; lib/errors.py): the normal stresses along z, optional
+_SERIES = tuple(f'sigma{c}_{g}_series' for g in ('polymer', 'solvent') for c in ('xx', 'yy', 'zz')) + ('thermo_series',)
 
 
 def _profile_names(cfg, ref):
@@ -893,6 +895,7 @@ def sync_files(cfg, levels=None):
         # the level's UNLOAD files (deck Phase 2c, runs with UNLOAD=1): the same set tagged _u<level>; all optional
         data += [cfg.path(n, l, phase='u') for n in tuple(_PROD) + tuple(_profile_names(cfg, False))]
         data += [cfg.path(cfg.pname('disp_cum_fine', a), l, phase='u') for a in cfg.AXES]
+        data += [cfg.path(n, l) for n in _SERIES]
         if cfg.SYNC_TRAJ:
             traj.append(cfg.traj('traj_stress', l))
     return data, traj, req
@@ -914,6 +917,7 @@ def sync_from_expanse(cfg, levels=None, force=False):
                                                'strain_zz', 'strain_piston', 'piston_force', 'gel_dimensions_rg')
                  for l in cfg.COMP_LEVELS}
     optional |= {cfg.path(n, l, phase='u').name for n in tuple(_PROD) + tuple(_profile_names(cfg, False)) for l in cfg.COMP_LEVELS}
+    optional |= {cfg.path(n, l).name for n in _SERIES for l in cfg.COMP_LEVELS}
     # the snapshot data files come down with every pull but never cause a login by themselves (runs before 2026-12-04
     # have none); force=True fetches them for a run whose other files are already local
     optional |= {f.name for f in snapshot_files(cfg)}
@@ -1175,7 +1179,7 @@ def fig_plates(cfg, R, L):
     if 'PF' in L:
         p = L['PF']
         annotate_box(axL, f"plateau $\\langle P\\rangle$ = {fmt_val_unc(p['mean'], 0.5 * (p['hi'] - p['lo']))}\n"
-                          f"last {p['frac']:.0%}, n={p['n']}, block={p['block']}", loc='upper right', fontsize=12)
+                          f"last {p['frac']:.0%}, n={p['n']}, $s$={p['s']:.1f}", loc='upper right', fontsize=12)
     return _save(fig, cfg, 'plate_pressure_history', L['lvl'])
 
 

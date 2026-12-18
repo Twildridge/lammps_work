@@ -59,7 +59,7 @@ so
 
     M = σ′_zz / ε,      σ′_zz / σ′_xx = M / (M − 2G),      G = (σ′_zz − σ′_xx) / (2ε)
 
-(Note the ratio is M/(M − 2G), **not** M/(M − 2G/3): λ = K − 2G/3 and M = K + 4G/3, so M − 2G = λ.) `M_network` uses the plateau network profile averaged over the membrane; `M_piston` = ⟨P⟩/ε from the block-bootstrapped piston force is the independent check. G is formed once from xx and once from yy; by symmetry the two must agree, and their spread is a second error estimate. The cooperative diffusivity D_c from the consolidation fit of u_z(z,t) then gives the hydraulic permeability κ = D_c/M (κ = k/η). All of this is implemented in `scripts/lib/uniaxial.py` and drawn by `uniaxial_compression_one_pist_{single,sweep}.ipynb` (see `docs/analysis.md` §7b).
+(Note the ratio is M/(M − 2G), **not** M/(M − 2G/3): λ = K − 2G/3 and M = K + 4G/3, so M − 2G = λ.) `M_network` uses the plateau network profile averaged over the membrane; `M_piston` = ⟨P⟩/ε from the run-averaged piston force is the independent check. G is formed once from xx and once from yy; by symmetry the two must agree, and their spread is a second error estimate. The cooperative diffusivity D_c from the consolidation fit of u_z(z,t) then gives the hydraulic permeability κ = D_c/M (κ = k/η). All of this is implemented in `scripts/lib/uniaxial.py` and drawn by `uniaxial_compression_one_pist_{single,sweep}.ipynb` (see `docs/analysis.md` §7b).
 
 **Consolidation modes (re-derived 2026-09-28).** The 1-D equation is ∂u_z/∂t = q(t) + D_c ∂²u_z/∂z² with q the total
 (mixture) flux — uniform in z but time-dependent — so the boundary conditions on u alone never fix the modes; the closure

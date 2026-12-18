@@ -88,7 +88,7 @@ There is no permeation sweep notebook.
 
 Every notebook has the layout Config → sync → load/compute → figures (one call per figure) → Notes (a markdown cell with the method notes). All analysis code is in the library module. After editing a module, re-run the first notebook cell (`importlib.reload`); no kernel restart is needed.
 
-`lib/uniaxial.py` holds the readers, the Terzaghi network/pore split, the drift-tested block-bootstrap plateau window behind `M_piston`, the G estimate, the unload D_c fit, the λ-calibrated Voronoi φ_s (through `lib/volfrac.py`), the cluster sync and every figure. Its knobs live in `uni.Config`, with the defaults documented there; the ones that matter for M, G, D_c and κ are spelled out in each notebook's Config cell. `lib/shear.py` and `lib/isotropic.py` import the statistics, readers, palette and legend placement from it, so the shear and bulk numbers are formed with the same code as the compression numbers.
+`lib/uniaxial.py` holds the readers, the Terzaghi network/pore split, the drift-tested plateau window behind `M_piston` (run average with the statistical-inefficiency error of `lib/errors.py`), the G estimate, the unload D_c fit, the λ-calibrated Voronoi φ_s (through `lib/volfrac.py`), the cluster sync and every figure. Its knobs live in `uni.Config`, with the defaults documented there; the ones that matter for M, G, D_c and κ are spelled out in each notebook's Config cell. `lib/shear.py` and `lib/isotropic.py` import the statistics, readers, palette and legend placement from it, so the shear and bulk numbers are formed with the same code as the compression numbers.
 
 **Sync from Expanse or Pod.** The sync cell of the uniaxial, shear and isotropic notebooks (`sync_from_expanse` → `uni.sync_pull`) pulls from the cluster named by `CLUSTER` in the Config: `'expanse'` (password + TOTP), `'pod'` (password; the campus VPN has to be connected) or `'auto'`, the default. `'auto'` asks the cluster this run was last pulled from (remembered in `<DATA_DIR>/.sync_cluster`), else Expanse, and then the other one for whatever is still missing; Pod is asked only when its login node answers, so with the VPN down it is skipped with a note and the missing files are not recorded as absent. Hosts, users and paths are in `CLUSTERS` in `lib/uniaxial.py`; `RUNS_ROOT` / `TRAJ_ROOT` stay the Expanse paths and are translated for Pod (`$HOME/Documents/lammps_runs`, `/scratch/$USER/lammps_trajectories`). The Pod path has been tested with a mocked login only, not yet against Pod. `chain_length_comparison.ipynb` and `calibration_analysis.ipynb` still pull from Expanse only.
 
@@ -137,7 +137,7 @@ The summary prints the plates over the level (support, load piston, feed and per
 
 **Pore-pressure baseline.** The baseline is the feed-reservoir interior, because the box top is vacuum in this geometry. It is rebuilt per stress snapshot from the measured feed-piston plane (`piston_position`, column `z_feed`), keeping only bins that lie entirely at least `Config.res_wall_margin` (3 σ) clear of the piston sheet. The bin touching a wet piston under-reads σ_zz by about 0.07 (depletion layer plus the wall virial booked on the piston atoms), which shifts every σ′ by +0.016 if it is included. Results computed before 2026-09-22 carry that shift.
 
-**Moduli.** `M_network` is the plateau-averaged interior network-stress increment from the ε = 0 reference divided by the strain. `M_piston` is the load-piston pressure over the drift-tested block-bootstrap plateau window, as an increment, divided by the strain. The strain is the network's own (`M_STRAIN = 'disp'`, the slope of the steady displacement profile u_z(Z)), and its CI is added in quadrature.
+**Moduli.** `M_network` is the plateau-averaged interior network-stress increment from the ε = 0 reference divided by the strain. `M_piston` is the load-piston pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, divided by the strain. The strain is the network's own (`M_STRAIN = 'disp'`, the slope of the steady displacement profile u_z(Z)), and its CI is added in quadrature.
 
 **Intervals of the network moduli (2026-12-16).** The 95 % interval of a network M, G or K is a t-interval over the plateau's time blocks (`block_half`). Each profile snapshot is the LAMMPS average over a whole output interval and counts as one block (5 blocks in the last 25 % of a 20-snapshot hold, 3 in the shear runs). The interior mean is taken first, one value per block. The reference's own interval, formed the same way, and the strain's interval are added in quadrature. For G and for σ'_zz/σ'_xx the anisotropy is formed inside each block, so a fluctuation shared by the components cancels. With fewer than two blocks the scatter over the bins is used; it is also the floor, because two or three blocks can agree by chance. Until 2026-12-16 the scatter over the bins was the interval. The bins of one snapshot share the same slow fluctuation and the same pore baseline, so that interval was too narrow, by a factor of 2 to 5 for M on `random_10b_wide_comp_sweep_1`. The values did not change. The plate and piston moduli keep their block bootstrap in time.
 
@@ -219,7 +219,7 @@ By hand: `python scripts/lib/chempot.py reduce <dump> --out <table> [--planes <m
 ##### Pistons, flux and the constant-dP κ
 
 - Pistons: displacement, and the block-averaged `F_fluid/(lx ly)` from `piston_force_avg` measured against applied, with the reservoir virial pressures dotted.
-- Flux: `Q_perm` is the slope of the permeate bead count over independent `q_win_steps` (150 000) windows, with its standard error and a slope drift test (`plateau_window_slopes`). The `z_perm` slope is drawn beside it. The block-bootstrap mean of the piston-velocity trace is only printed: the velocity blocks are dominated by the sheet's thermal jitter and their scatter is not an error bar.
+- Flux: `Q_perm` is the slope of the permeate bead count over independent `q_win_steps` (150 000) windows, with its standard error and a slope drift test (`plateau_window_slopes`). The `z_perm` slope is drawn beside it. The run average of the piston-velocity trace is only printed: the velocity blocks are dominated by the sheet's thermal jitter and their scatter is not an error bar.
 - Permeability: `κ = Q_perm L/(A ΔP_ext)` with the measured ΔP_ext (primary) and the applied one, CIs in quadrature.
 
 ##### D_c and M from the polymer displacement
@@ -262,7 +262,7 @@ Functions: `perm_vctrl_info`, `_perm_stage`, `add_perm_vctrl`, `add_perm_frozen`
 **Velocity-controlled stage (`_v` files, deck Phase 2v).** After the drive the feed piston moves at a prescribed velocity and ΔP is measured. `add_perm_vctrl` fills `P['vctrl']`:
 
 - q = |`vfeed_set`| from `vctrl_info`.
-- ΔP = the block-bootstrap mean of `P_feed_meas − P_perm_meas` over the longest trailing window (up to the whole stage) in which neither ΔP nor the N_permeate slopes drift.
+- ΔP = the run average (statistical-inefficiency error, `lib/errors.py`) of `P_feed_meas − P_perm_meas` over the longest trailing window (up to the whole stage) in which neither ΔP nor the N_permeate slopes drift.
 - L = the stage's own Rg thickness.
 - κ_v = q L/ΔP (key `v_measured`, the primary).
 - `Q_ratio` = Q_N/(q A), the N-slope flux over the same window, is a check: it is 1 up to the feed/permeate density ratio when the gel passes what the piston pushes.
@@ -324,7 +324,7 @@ These are the bulk-modulus counterparts of the uniaxial compression notebooks. `
 
 - The measured plate ε_vol and the network's own Rg and bounding-box volumetric strains.
 - **K_network**: the plateau-averaged interior ⟨Π⟩ increment from the ε_vol = 0 reference, over ε_vol, per profile axis and their mean (formed exactly as `M_network`, with the interval over time blocks and, since 2026-12-16, the strain's interval in K_network and K_plates).
-- **K_plates**: the mean plate pressure over the drift-tested block-bootstrap plateau window, as an increment, over ε_vol (formed exactly as `M_piston`).
+- **K_plates**: the mean plate pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, over ε_vol (formed exactly as `M_piston`).
 - `K_net(Rg)`: the same stress over the network's own strain.
 - δ_sys from the plate tail (`RELAX_SYS`).
 - The isotropy of Δσ′. There is no G under isotropic loading.
@@ -374,7 +374,7 @@ Two things are not mapped and must be read directly: the deck's `stress_profile_
 
 - The held strain γ.
 - **G_network**: the plateau-averaged interior ⟨σ_p,xz⟩ increment from the γ = 0 reference, over γ (t-interval over time blocks ⊕ reference CI ⊕ strain CI, formed exactly as `M_network`).
-- **G_series**: the fine `stress_series` ⟨σ_p,xz⟩(t) over the drift-tested block-bootstrap plateau window, as an increment, over γ (formed exactly as `M_piston`).
+- **G_series**: the fine `stress_series` ⟨σ_p,xz⟩(t) over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, over γ (formed exactly as `M_piston`).
 - **G_total** from σᵗ_xz, as the poroelastic check.
 - N1 and N2.
 - The bulk P_th = −⅓ tr σᵗ (the P* = 1.5 check).
@@ -384,7 +384,7 @@ The notebooks need the `_ref` files and `stress_series` files that decks since 2
 
 **Figures.** Single: strain, the displacement profile (1b), total stress, the reference normal stresses (2b), partial σ_xz, network σ_p,xz in the reference and final states, stress history, G comparison, N1/N2, the D_c fit, κ and P_th. Sweep: the overlays, plus G against γ, the stress–strain curve with least-squares and through-origin slopes, and N1/N2, D_c, κ and P_th against level.
 
-**Figure 2b (`fig_ref_normal_stress`).** The three total normal stresses before shearing: bulk σᵗ_xx, σᵗ_yy, σᵗ_zz and P_th over the γ = 0 reference window with the lateral pre-stress ⟨σᵗ_xx − σᵗ_zz⟩ and ⟨σᵗ_yy − σᵗ_zz⟩ (block bootstrap), and their window-mean z-profiles. The reservoirs must read P_bath in all three. A lateral component away from σᵗ_zz inside the gel would be a pre-stress of the slab: the network would be transversely isotropic, so the compression (C₃₃ − C₁₃)/2 and the shear C₄₄ would differ. On shear_3 (two-piston) and film7 (plates) both differences are 0 within ±0.001–0.0016.
+**Figure 2b (`fig_ref_normal_stress`).** The three total normal stresses before shearing: bulk σᵗ_xx, σᵗ_yy, σᵗ_zz and P_th over the γ = 0 reference window with the lateral pre-stress ⟨σᵗ_xx − σᵗ_zz⟩ and ⟨σᵗ_yy − σᵗ_zz⟩ (run average, statistical-inefficiency error), and their window-mean z-profiles. The reservoirs must read P_bath in all three. A lateral component away from σᵗ_zz inside the gel would be a pre-stress of the slab: the network would be transversely isotropic, so the compression (C₃₃ − C₁₃)/2 and the shear C₄₄ would differ. On shear_3 (two-piston) and film7 (plates) both differences are 0 within ±0.001–0.0016.
 
 ##### Strain
 
@@ -458,6 +458,14 @@ Run 7 + perm_3 + the unload of the `_andrelax` run: the two decks agree on σ′
 
 The deck Config runs the PSD pass with `PSD_R_PROBE` = 0.45 (the permeation notebook uses 0.5), and `load_deck` calls `uni.add_perm_psd` when `PSD_ENABLE` is set. The reason for 0.45: `psd.py` measures the grid distance from the bead surface, `d = r_nn − σ_bead/2`, and calls a point void when `d ≥ r_probe`, so the probe's center must clear a polymer bead center by 0.5 + `r_probe` σ. With 0.5 that is 1.0 σ, the LJ zero-crossing. A thermal solvent bead at kT = ε reaches `U_LJ(r) = kT` at r = 0.97 σ, so 0.45 (clearance 0.95 σ) is the solvent-bead-sized probe and 0.5 slightly over-excludes. The choice shifts `ε_g` by a few hundredths, not its gap of about 0.16 below `φ_s^cal`. On perm_3 the interior `φ_s^cal` is 0.39; the mass fraction is 0.42 (+0.03: solvent packed on the polymer that the calibration assigns to the network); `ε_g` is 0.23 (−0.16: the excluded shell); and the feed-reservoir mass fraction is 1.03 (denser solvent under the feed pressure).
 
+#### `error_analysis.ipynb`
+
+Plots only: for each deck, the statistical inefficiency s of the series behind the reported numbers, drawn as Allen and Tildesley's Fig. 8.2(c) (s from block averages against the inverse block length 1/m, the same from the correlation function, and the large-block line whose intercept is s). `PANELS = 'abc'` adds the correlation function and its running integral. The runs come from the CONFIG cells of `manuscript_figures.ipynb` and `simple_shear_single.ipynb` (`er.configs()`), so there is no second copy of a Config. Figures are saved to `flow_data_local/plots/error_analysis/`. The math, the reasons and the table of values are in `citation_notes_methods.html`, section 6.
+
+`lib/errors.py` is the one place the error of a time average is computed. `run_average(x)` returns the mean, σ²(A), s, t_A, the number of independent samples N/s and the error [s σ²(A)/N]^½ (A&T eqs. 8.11–8.23); `fluctuation` and `tcf_error` are eqs. 8.26 and 8.33; `block_average` is eq. 8.25 for a window that holds only a few blocks. `uni.run_mean_ci` (piston and plate pressures, ΔP, shear-stress series, the drift test of `plateau_window`) calls `run_average`; `uni.block_half` (network M, G, K from 3 to 5 profile blocks) is eq. 8.25 with Student's t. τ is the LJ time unit only: A&T's sample counts τ_run and τ_blk are written N (samples in the window) and m (samples in a block), and every time in LJ units is samples × sample spacing.
+
+Decks since 2026-12-18 write a fine-cadence stress series in every hold and in the permeation drive (`-var series_freq`, default 5000 steps, `SERIES_FREQ` in a batch; 0 = off): `sigma{zz,xx}_{polymer,solvent}_series` (the isotropic deck: xx, yy, zz) and `thermo_series` (temperature, potential and kinetic energy). When a run has them, the notebook adds the interior network stress and the three diagnostics to that deck's figure. Runs made before that date show the piston, plate, reservoir, thickness and flux series only.
+
 #### Tests
 
 The tests are in `scripts/tests/`.
@@ -466,6 +474,7 @@ The tests are in `scripts/tests/`.
 - `run_notebook_tests.sh` executes the two-piston notebooks headlessly on the same tree.
 - `lint_lmp.py` statically checks a deck: definitions before use, unfix/undump pairing, labels, forwarded `-var`s.
 - `lib_headless_test.py` asserts the library's stage readings on the `two_piston_perm` fixture, which carries both the velocity-controlled and the frozen stage.
+- `errors_test.py` checks `lib/errors.py` on a series with a known correlation time: FFT against direct correlation function, the recovered s, the coverage of the 95 % interval, the fluctuation error and the short-run flag.
 - `dc_convention_test.py` checks the hold, permeation and unload D_c fitters against a finite-difference solver.
 - The six-plate fixture is built from a known K and a known D_m (an unload with the free-cube series), and the test asserts that the library returns both.
 

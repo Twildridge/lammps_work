@@ -316,6 +316,13 @@ def profile(D, frames=None, n_blocks=10, min_cover=0.5, res_margin=3.0, poly_fra
             dr = -np.nanmean(Bd[:, perm], axis=1)
             h = tq * np.std(dr, ddof=1) / np.sqrt(nb)
             out['drop_lo'], out['drop_hi'] = out['drop'] - h, out['drop'] + h
+            # the same difference frame by frame, for the statistical inefficiency of the series (lib/errors.py): it shows
+            # whether the n_blocks blocks are long against the correlation time
+            fr = np.array([_pooled(D, np.array([i]))[0] for i in idx])
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', category=RuntimeWarning)
+                out['drop_frames'] = np.nanmean(fr[:, feed & ok], axis=1) - np.nanmean(fr[:, perm & ok], axis=1)
+            out['drop_steps'] = np.asarray(D['steps'])[idx]
         else:
             out['drop_lo'] = out['drop_hi'] = np.nan
     else:

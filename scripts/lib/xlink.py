@@ -35,6 +35,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
+import errors as er   # statistical errors after Allen and Tildesley section 8.4
+
 XLINK_TYPE, BEAD_TYPE = 1, 2
 R_BOND_MAX = 1.3          # a FENE bond (R0 = 1.5, mean 0.97) is inside this in EVERY frame; chance contacts are not
 
@@ -158,6 +160,11 @@ def analyze(traj, f_target=None, max_frames=None):
 
     dR2 = dR2_ax.sum(axis=1)
     Gamma = dR2.mean() / Rbar2.mean()
+    # error of the fluctuation in time (2026-12-18, Allen and Tildesley 8.4.2): the strand-averaged squared deviation of every
+    # frame is one sample of <dR^2>; its run average carries the error of eq. (8.17), with the strands' shared slow modes
+    # inside the statistical inefficiency s.  Gamma_ci (the spread over strands) is a different statement and is kept.
+    tm = er.run_average(((Rv - Rbar) ** 2).sum(axis=2).mean(axis=1))
+    g_time = float(Gamma * tm['half'] / tm['mean']) if tm['mean'] > 0 else np.nan
     d_nn = np.sqrt(Rbar2.mean())
     x_ext = np.sqrt(R2.mean()) / (np.mean(nb) * blen)
     return dict(
@@ -165,6 +172,7 @@ def analyze(traj, f_target=None, max_frames=None):
         n_xlink=int(isx.sum()), n_xlink_full=len(xi), n_strands=len(a),
         deg_hist=np.bincount(deg[isx]), nbonds=np.bincount(nb), nb_mean=float(np.mean(nb)), bond_len=float(blen),
         Gamma=float(Gamma), Gamma_ci=_boot(dR2, Rbar2), Gamma_ph=2.0 / (f - 2),
+        Gamma_half_time=g_time, Gamma_s=float(tm['s']), Gamma_short=bool(tm['short']),
         Gamma_ax=dR2_ax.mean(axis=0) / (Rbar2.mean() / 3.0),          # per-axis fluctuation, same normalization
         dR2=float(dR2.mean()), Rbar=float(d_nn), R_rms=float(np.sqrt(R2.mean())),
         lindemann=float(np.sqrt(u2_ax.sum(axis=1).mean()) / d_nn), lindemann_ph=np.sqrt(f - 1.0) / (f - 2),
@@ -182,7 +190,8 @@ def report(S, label=''):
           f"f = {S['f']}, {S['n_strands']} interior strands of {S['nb_mean']:.3g} bonds, b = {S['bond_len']:.3f}\n"
           f"  crosslinker degree histogram {S['deg_hist'].tolist()}\n"
           f"  strand:  |Rbar| = {S['Rbar']:.3f}   sqrt<dR^2> = {np.sqrt(S['dR2']):.3f}   "
-          f"Gamma = <dR^2>/<Rbar^2> = {S['Gamma']:.3f}  [{S['Gamma_ci'][0]:.3f}, {S['Gamma_ci'][1]:.3f}]   "
+          f"Gamma = <dR^2>/<Rbar^2> = {S['Gamma']:.3f}  [{S['Gamma_ci'][0]:.3f}, {S['Gamma_ci'][1]:.3f}] over strands, "
+          f"+/- {S['Gamma_half_time']:.3f} in time (s = {S['Gamma_s']:.1f} frames{', run short' if S['Gamma_short'] else ''})   "
           f"phantom Gaussian {S['Gamma_ph']:.3g}\n"
           f"  crosslinker Lindemann ratio sqrt<u^2>/|Rbar| = {S['lindemann']:.3f}   phantom Gaussian {S['lindemann_ph']:.3f}\n"
           f"  extension sqrt<R^2>/(n b) = {S['x_ext']:.3f}   leading finite-extensibility correction (3/5)x^2 = {S['fjc_corr']:.3f}")

@@ -6,7 +6,7 @@ Used by  scripts/uniaxial_compression_single.ipynb  (one strain level)  and
 
 Everything the two notebooks need lives here so the definitions cannot drift
 between them: file readers, the Terzaghi network/pore split, the plateau
-(block-bootstrap) estimators behind M, the G estimate from the lateral network
+estimators behind M (errors after Allen and Tildesley, lib/errors.py), the G estimate from the lateral network
 stress, the consolidation fit behind D_c, the lambda-calibrated Voronoi volume
 fraction (via lib/volfrac.py) and every figure.  The notebooks only set a
 `Config`, call `load_reference` / `load_level` / `add_volume_fractions`, and
@@ -16,7 +16,7 @@ Layout of this file
     0. style + palette              setup_style, WONG, level_color
     1. Config                       all knobs, path builders, NSTEPS auto-detect
     2. file readers                 fix ave/time, ave/chunk, print, dumps
-    3. statistics                   mean_ci, block bootstrap, plateau_window
+    3. statistics                   mean_ci, run_mean_ci (lib/errors.py), plateau_window
     4. reference state              load_reference   (eps = 0, shared by all levels)
     5. one strain level             load_level       (stress, Terzaghi, piston, M, G, D_c, kappa)
     6. volume fractions             add_volume_fractions (mass-fraction / Voronoi / lambda-calibrated)
@@ -77,6 +77,7 @@ if str(_HERE) not in sys.path:
 import volfrac  # noqa: E402  (scripts/lib/volfrac.py -- Voronoi + lambda calibration)
 import psd      # noqa: E402  (scripts/lib/psd.py -- geometric porosity + pore-size distribution, 2026-09-24)
 import xlink    # noqa: E402  (scripts/lib/xlink.py -- crosslinker fluctuations vs the phantom network, 2026-11-12)
+import errors as er  # noqa: E402  (scripts/lib/errors.py -- statistical errors after Allen and Tildesley section 8.4, 2026-12-18)
 
 
 # ===========================================================================
@@ -764,8 +765,9 @@ def mean_ci(stack, ci=0.95):
 
 
 def block_half(series, bins=None, ci=0.95):
-    """CI half-width of an interior-mean stress over a window (2026-12-16): the t-interval over the window's time
-    blocks.  series = the interior mean of every profile snapshot in the window; each snapshot is LAMMPS's own average
+    """CI half-width of an interior-mean stress over a window (2026-12-16): the error of an average of block averages,
+    sigma^2(<A>_run) = sigma^2(<A>_blk) / n_blk (Allen and Tildesley eq. 8.25; lib/errors.py block_average), times Student's
+    t for the few blocks a window holds.  series = the interior mean of every profile snapshot in the window; each snapshot is LAMMPS's own average
     over the whole output interval, so it is one block.  The bins of one snapshot all carry the same slow fluctuation
     (and the same pore baseline), so their scatter cannot show it: until 2026-12-16 the network M, G and K used the bin
     scatter and read 2-5 times too narrow.  bins = the time-averaged profile over the interior bins: its t-interval is
@@ -807,53 +809,20 @@ def subsample(ts, stack, k):
     return ts[idx], stack[idx]
 
 
-def autocorr_time(x):
-    """Integrated autocorrelation time (samples), Sokal automatic windowing."""
-    x = np.asarray(x, float)
-    n = len(x)
-    if n < 4:
-        return 1.0
-    x = x - x.mean()
-    var = np.dot(x, x) / n
-    if var <= 0:
-        return 1.0
-    fx = np.fft.rfft(x, n=2 * n)
-    acf = np.fft.irfft(fx * np.conj(fx))[:n].real / (var * n)
-    tau = 1.0
-    for W in range(1, n):
-        tau = 1.0 + 2.0 * np.sum(acf[1:W + 1])
-        if W >= 5.0 * tau:
-            break
-    return float(max(tau, 1.0))
-
-
-def block_bootstrap_ci(x, ci=0.95, n_boot=2000, block=None, seed=12345):
-    """Circular block-bootstrap CI for the MEAN of an autocorrelated series.
-    Returns (mean, lo, hi, block_len, tau); blocks ~2*tau long preserve the
-    within-block correlation so the CI reflects ~N/block effective samples."""
-    x = np.asarray(x, float)
-    n = len(x)
-    if n < 2:
-        m = float(x.mean()) if n else np.nan
-        return m, np.nan, np.nan, 1, 1.0
-    tau = autocorr_time(x)
-    if block is None:
-        block = int(np.clip(np.ceil(2.0 * tau), 1, max(1, n // 2)))
-    rng = np.random.default_rng(seed)
-    nblk = int(np.ceil(n / block))
-    starts = rng.integers(0, n, size=(n_boot, nblk))
-    idx = (starts[:, :, None] + np.arange(block)[None, None, :]) % n
-    idx = idx.reshape(n_boot, -1)[:, :n]
-    means = x[idx].mean(axis=1)
-    lo, hi = np.percentile(means, [100 * (1 - ci) / 2, 100 * (1 + ci) / 2])
-    return float(x.mean()), float(lo), float(hi), int(block), float(tau)
+def run_mean_ci(x, ci=0.95):
+    """Run average of a steady, correlated series with its interval (2026-12-18, Allen and Tildesley section 8.4.1;
+    lib/errors.py): sigma^2(<A>_run) = s sigma^2(A) / N (eq. 8.17), with the statistical inefficiency s from block
+    averages extrapolated to long blocks (eq. 8.16) and N the number of samples in the window.  Returns (mean, lo, hi, n_ind, s):
+    n_ind = N / s independent samples (N samples in the window), s in samples.  Before that date: a circular block bootstrap, blocks of 2 s."""
+    r = er.run_average(x, ci)
+    return r['mean'], r['lo'], r['hi'], r['n_ind'], r['s']
 
 
 def plateau_window(steps, x, plateau_frac_auto=0.45, ci=0.95, fracs=None):
-    """Longest DRIFT-FREE trailing window of (steps, x), block-bootstrapped.
+    """Longest DRIFT-FREE trailing window of (steps, x), averaged with run_mean_ci.
     Candidates are plateau_frac_auto * (9,8,...,2)/9 of the series; a window
-    passes when its two halves agree within their block-bootstrap CIs.  Returns
-    dict(mean, lo, hi, step0, n, block, tau, frac[, warn]) -- the ONE plateau
+    passes when its two halves agree within their intervals.  Returns
+    dict(mean, lo, hi, step0, n, n_ind, s, frac[, warn]) (s = statistical inefficiency in samples) -- the ONE plateau
     P every M_piston in the notebooks is read from."""
     steps = np.asarray(steps, float)
     x = np.asarray(x, float)
@@ -866,16 +835,16 @@ def plateau_window(steps, x, plateau_frac_auto=0.45, ci=0.95, fracs=None):
         if len(xw) < 20:
             continue
         h = len(xw) // 2
-        m1, lo1, hi1, *_ = block_bootstrap_ci(xw[:h], ci=ci)
-        m2, lo2, hi2, *_ = block_bootstrap_ci(xw[h:], ci=ci)
+        m1, lo1, hi1, *_ = run_mean_ci(xw[:h], ci=ci)
+        m2, lo2, hi2, *_ = run_mean_ci(xw[h:], ci=ci)
         if (lo1 <= m2 <= hi1) or (lo2 <= m1 <= hi2):
-            m, lo, hi, blk, tau = block_bootstrap_ci(xw, ci=ci)
+            m, lo, hi, n_ind, s_in = run_mean_ci(xw, ci=ci)
             return dict(mean=m, lo=lo, hi=hi, step0=float(sw[0]), n=len(xw),
-                        block=blk, tau=tau, frac=float(f))
+                        n_ind=n_ind, s=s_in, frac=float(f))
     sel = steps >= t1 - fracs[-1] * (t1 - t0)
-    m, lo, hi, blk, tau = block_bootstrap_ci(x[sel], ci=ci)
+    m, lo, hi, n_ind, s_in = run_mean_ci(x[sel], ci=ci)
     return dict(mean=m, lo=lo, hi=hi, step0=float(steps[sel][0]), n=int(sel.sum()),
-                block=blk, tau=tau, frac=float(fracs[-1]), warn=True)
+                n_ind=n_ind, s=s_in, frac=float(fracs[-1]), warn=True)
 
 
 def relax_tail(steps, x, plateau_mean, dt=1.0, frac=0.6):
@@ -1270,7 +1239,7 @@ def load_reference(cfg):
         for lab, sign in (('feed', 1.0), ('perm', -1.0)):
             col = table_col(names, tab, f'F_fluid_{lab}')
             if col is not None:
-                m, lo, hi, *_ = block_bootstrap_ci(sign * col / R['AREA'], cfg.ci_level)
+                m, lo, hi, *_ = run_mean_ci(sign * col / R['AREA'], cfg.ci_level)
                 R[f'P_ref_{lab}'], R[f'P_ref_{lab}_lo'], R[f'P_ref_{lab}_hi'] = float(m), float(lo), float(hi)
         if cfg.mode == 'permeation':
             R['P_ref'] = np.nan
@@ -1279,10 +1248,10 @@ def load_reference(cfg):
                 for lab in ('feed', 'perm') if f'P_ref_{lab}' in R))
         else:
             P = pfa['Fz'] / R['AREA']
-            m, lo, hi, blk, tau = block_bootstrap_ci(P, cfg.ci_level)
+            m, lo, hi, n_ind, s_in = run_mean_ci(P, cfg.ci_level)
             R.update(P_ref=float(m), P_ref_lo=float(lo), P_ref_hi=float(hi), P_ref_step=pfa['step'], P_ref_P=P)
             d = R['stress']['zz']['net_interior'] - m
-            print(f'reference piston preload P_ref = <F_z>/A = {m:.4f} [{lo:.4f}, {hi:.4f}] (n={len(P)}, block={blk});  '
+            print(f'reference piston preload P_ref = <F_z>/A = {m:.4f} [{lo:.4f}, {hi:.4f}] (n={len(P)}, s={s_in:.1f});  '
                   f"profile sigma'_zz(ref) - P_ref = {d:+.4f}  (zero-strain bias of the profile method)")
             if 'P_ref_feed' in R:
                 print('reference wet-piston (bath) pressures: ' + '  '.join(
@@ -1757,7 +1726,8 @@ def bootstrap_D(parts, D, ci=0.95, n_boot=1000, seed=12345, span=5.0, n_grid=161
       shapes  one (points, K) matrix of mode shapes per snapshot,   r  the residual of every snapshot's profile,
       A       the fitted amplitudes (K),                            dec(D)  the (snapshots, K) time factors at D.
     The fit sees a residual profile only through its projection on the modes, so the residuals are projected first (a
-    K-vector per snapshot); whole snapshots are resampled in blocks of twice the correlation time of the slowest mode,
+    K-vector per snapshot); whole snapshots are resampled in blocks of twice the statistical inefficiency s of the slowest mode
+    (lib/errors.py),
     added to the fitted model and refitted.  Every displacement is measured from a reference frame that carries the same
     thermal noise, so one more residual is drawn per resample and subtracted from all its snapshots.  Percentile interval.
     Returns dict(lo, hi, block, n); NaNs below 8 snapshots."""
@@ -1768,7 +1738,7 @@ def bootstrap_D(parts, D, ci=0.95, n_boot=1000, seed=12345, span=5.0, n_grid=161
     for q in parts:
         S = np.array([W_.T @ W_ for W_ in q['shapes']])
         c = np.array([np.linalg.lstsq(W_, r_, rcond=None)[0] for W_, r_ in zip(q['shapes'], q['r'])])
-        g = max([g] + [autocorr_time(c[:, j]) for j in range(c.shape[1])])
+        g = max([g] + [er.inefficiency(c[:, j])['s'] for j in range(c.shape[1])])
         prep.append((S, c, np.asarray(q['A']) * q['dec'](D), q['dec']))
     block = int(np.clip(np.ceil(2.0 * g), 1, max(1, n // 2)))
     rng = np.random.default_rng(seed)
@@ -2184,7 +2154,7 @@ def load_level(cfg, R, lvl, verbose=True):
     if 'PF' in L:
         p = L['PF']
         say(f"  piston plateau <P> = {p['mean']:.4f} [{p['lo']:.4f}, {p['hi']:.4f}]  "
-            f"({p['src']}; auto window last {p['frac']:.0%}, n={p['n']}, block={p['block']}, tau~{p['tau']:.1f})"
+            f"({p['src']}; auto window last {p['frac']:.0%}, n={p['n']}, s={p['s']:.1f} samples, {p['n_ind']:.0f} independent)"
             + ('  DRIFT WARNING: no drift-free window -- extend the hold' if p.get('warn') else ''))
     else:
         say('  NOTE: no piston_force file -> M_piston skipped')
@@ -2237,7 +2207,7 @@ def load_level(cfg, R, lvl, verbose=True):
         L['M_pist_ref'] = 'measured' if have_pref else ('absent' if sub else 'off')
         L['P_ref'] = float(R['P_ref']) if have_pref else 0.0
         if have_pref:
-            # CI: piston plateau bootstrap half-width (+) reference preload bootstrap half-width, in quadrature
+            # CI: piston plateau half-width (+) reference preload half-width, in quadrature
             ph = (p['hi'] - p['lo']) / 2
             rh = (R['P_ref_hi'] - R['P_ref_lo']) / 2
             L['M_pist'] = (p['mean'] - R['P_ref']) / eps
@@ -2248,7 +2218,7 @@ def load_level(cfg, R, lvl, verbose=True):
         L['dP_pist'] = float(L['M_pist'] * eps)
     # ---- unrelaxed-hold systematic (2026-09-27, RELAX_SYS): the piston tail's excess over its
     #      fitted asymptote, / eps, widens the LOWER bound of BOTH M estimators (same relaxation
-    #      drives both); kappa = D_c/M below inherits it on its upper bound.  The block-bootstrap
+    #      drives both); kappa = D_c/M below inherits it on its upper bound.  The run-average
     #      CIs see only the scatter inside the plateau window, not the drift that is still in it.
     L['M_sys'] = 0.0
     if cfg.RELAX_SYS and 'PF' in L and 'pfa_P' in L:
@@ -3002,7 +2972,9 @@ _REQUIRED_PROD = ('sigmazz_polymer', 'sigmazz_solvent', 'solvent_density_z', 'st
 # two-piston compression extras (per level) and permeation-mode lists (no level tag), 2026-09-16
 _TWO_PIST_DAT = ('piston_pressure', 'permeation', 'pressure_reservoirs')
 # fine-cadence hold displacement profile (DISP_FINE_NFREQ > 0 in the batch, 2026-10-05): optional, most runs have none
-_TWO_PIST_OPT = ('disp_z_polymer_fine', 'disp_z_polymer_drive')      # _drive: the ramp's profiles (decks since 2026-11-21)
+# fine-cadence stress series of a hold / of the permeation drive (deck -var series_freq, 2026-12-18; lib/errors.py): optional
+_SERIES_DAT = ('sigmazz_polymer_series', 'sigmazz_solvent_series', 'sigmaxx_polymer_series', 'sigmaxx_solvent_series', 'thermo_series')
+_TWO_PIST_OPT = ('disp_z_polymer_fine', 'disp_z_polymer_drive') + _SERIES_DAT      # _drive: the ramp's profiles (decks since 2026-11-21)
 # unload / free re-swelling files (deck Phase 2c, -var unload 1, 2026-10-09): optional, tagged _<tag>_u<lvl>
 _UNLOAD_DAT = ('disp_z_polymer', 'disp_z_polymer_fine', 'disp_z_polymer_drive', 'gel_dimensions_bb', 'gel_dimensions_rg', 'piston_position',
                'support_position', 'piston_force_avg', 'piston_pressure', 'permeation', 'strain_piston', 'polymer_com',
@@ -3053,7 +3025,7 @@ def sync_files(cfg, levels=None):
     traj = [cfg.traj('traj_ref')]
     req = [cfg.path('sigmazz_polymer_ref'), cfg.path('sigmazz_solvent_ref'), cfg.path('solvent_density_z_ref')]
     if cfg.mode == 'permeation':            # one continuous run, no level tags
-        data += [cfg.path(n) for n in _PERM_DAT]
+        data += [cfg.path(n) for n in _PERM_DAT + _SERIES_DAT]
         data += [cfg.upath(n, '') for n in _PERM_UNLOAD_DAT]     # the unload's _u files (optional: older runs have none)
         data += [cfg.fpath(n) for n in _PERM_FROZEN_DAT]          # the frozen network's _f files (optional)
         data += [cfg.vpath(n) for n in _PERM_VCTRL_DAT]           # the velocity-controlled stage's _v files (optional)
@@ -3083,6 +3055,7 @@ def sync_from_expanse(cfg, levels=None, force=False):
     optional |= {cfg.upath(n, l).name for n in _UNLOAD_DAT for l in cfg.COMP_LEVELS}
     if cfg.mode == 'permeation':
         optional |= {cfg.upath(n, '').name for n in _PERM_UNLOAD_DAT}
+        optional |= {cfg.path(n).name for n in _SERIES_DAT}
         optional |= {cfg.fpath(n).name for n in _PERM_FROZEN_DAT}
         optional |= {cfg.vpath(n).name for n in _PERM_VCTRL_DAT}
         optional |= {f.name for f in _perm_mu_paths(cfg).values()}
@@ -4751,7 +4724,7 @@ def _piston_history(cfg, R, L, stem):
     if 'PF' in L:
         p = L['PF']
         annotate_box(axL, f"{_plat_word(L)} $\\langle P\\rangle$ = {fmt_val_unc(p['mean'], 0.5 * (p['hi'] - p['lo']))}\n"
-                          f"last {p['frac']:.0%}, n={p['n']}, block={p['block']}", loc='upper right', fontsize=12)
+                          f"last {p['frac']:.0%}, n={p['n']}, $s$={p['s']:.1f}", loc='upper right', fontsize=12)
     return _save(fig, cfg, stem, L['lvl'])
 
 
@@ -6506,11 +6479,11 @@ def print_summary(cfg, levels):
     print('  eps_M = the strain M, G and kappa divide by (M_STRAIN): d = steady displacement-profile slope, r = Rg, a = applied')
     print('  UNLOAD = the free re-swelling after the hold (files _u<lvl>): D_c_prof = the profile fit, tau_1 = L^2/(pi^2 D_c); '
           '(the only unload D_c: the thickness-trace fits were removed 2026-11-21).')
-    print('  intervals: network M and G = t-interval over the plateau time blocks, piston M = block bootstrap, each with the reference and '
+    print('  intervals: network M and G = t-interval over the plateau time blocks, piston M = run average with its statistical inefficiency, each with the reference and '
           'strain errors; D_c = residual bootstrap (+) fit windows >= 2 tau_1.')
     print('  kappa = D_c/M with the unload D_c_prof; n/a = the level has no unload.')
     if cfg.RELAX_SYS:
-        print('  delta_sys = (piston plateau - fitted tail asymptote) / eps;  * = larger than the M_net bootstrap half-width')
+        print('  delta_sys = (piston plateau - fitted tail asymptote) / eps;  * = larger than the M_net half-width')
 
 
 # ===========================================================================
@@ -6563,7 +6536,7 @@ def load_wet_pistons(cfg, R, lvl=None, plat_from=None, phase='c'):
     W['plat_ci'] = {}
     for nm in names[1:]:
         if nm in W and nm.endswith('_meas') and plat.sum() >= 4:
-            m, lo, hi, *_ = block_bootstrap_ci(W[nm][plat], cfg.ci_level)
+            m, lo, hi, *_ = run_mean_ci(W[nm][plat], cfg.ci_level)
             W['plat_ci'][nm] = (m, lo, hi)
     en, et = read_piston_table(cfg.path('permeation', lvl, phase=phase))
     if et.size and en is not None and any(n.lower() == 'dv_total' for n in en):
@@ -7066,7 +7039,7 @@ def load_permeation(cfg, R, verbose=True):
     production stress stacks + Terzaghi split (feed-reservoir baseline), density
     evolution, both wet pistons (z, v, F, P measured vs applied), the permeate flux
     Q_perm(t) from the permeate-piston displacement with its steady-state
-    (block-bootstrap) plateau and linear fit, the bead-count cross-check, and the
+    (run-average) plateau and linear fit, the bead-count cross-check, and the
     permeability k = Q L/(A dP) (applied and measured dP).  Returns a dict P shaped
     like a level dict so the shared evolution figures (fig_total_stress,
     fig_network_stress, fig_partial_stress) work on it."""
@@ -7226,7 +7199,7 @@ def load_permeation(cfg, R, verbose=True):
                 ZS['slopes'] = -area * ZS['slopes']
                 F['Q_z'] = ZS
                 F['Q_fit'] = ZS['slope_all']
-        # ---- legacy: block-averaged piston velocity, drift-tested block-bootstrap plateau ----
+        # ---- legacy: block-averaged piston velocity, drift-tested run-average plateau ----
         if F['Q'] is not None and prod.sum() >= 4:
             PW = plateau_window(st[prod], F['Q'][prod], cfg.plateau_frac_auto, cfg.ci_level)
             F['Q_ss'] = PW
@@ -7238,7 +7211,7 @@ def load_permeation(cfg, R, verbose=True):
             # measured dP over the steady window (block means per volume_freq window)
             if F['P_feed_meas'] is not None and F['P_perm_meas'] is not None and win.sum() >= 4:
                 dpm = F['P_feed_meas'][win] - F['P_perm_meas'][win]
-                m, lo, hi, *_ = block_bootstrap_ci(dpm, cfg.ci_level)
+                m, lo, hi, *_ = run_mean_ci(dpm, cfg.ci_level)
                 F['dP_meas'], F['dP_meas_lo'], F['dP_meas_hi'] = float(m), float(lo), float(hi)
             # applied dP
             W = P['wet']
@@ -7786,7 +7759,7 @@ def _perm_Dc_flux_panel(ax, cfg, R, P, DP):
 def fig_perm_permeability(cfg, R, P):
     """kappa = Q L/(A dP_ext): the N_perm-slope Q with the MEASURED (wet-piston) dP_ext --
     the primary value -- and the z_perm-slope Q with the applied dP_ext; CI = the slope's
-    SE-based interval (and dP_meas's block bootstrap) in quadrature.  (2026-09-24: the
+    SE-based interval (and dP_meas's run-average error) in quadrature.  (2026-09-24: the
     N-slope/applied-dP and the legacy block-mean entries are no longer drawn; both stay
     in P['flux']['k'] and the printed summary.)"""
     F = P.get('flux')
@@ -8079,7 +8052,7 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
         t_ref = float(disp['bb_step'][pre0].max()) if pre0.any() else float(t_on)
         w0 = pre0 & (disp['bb_step'] > t_ref - cfg.PERM_L0_STEPS)
         if w0.sum() >= 4:
-            L0_bb, lo, hi, *_ = block_bootstrap_ci(disp['bb_L'][w0], cfg.ci_level)
+            L0_bb, lo, hi, *_ = run_mean_ci(disp['bb_L'][w0], cfg.ci_level)
             L0_bb_ci = (lo, hi)
         else:
             L0_bb = float(disp['bb_L'][disp['bb_step'] <= t_on][-1]) if (disp['bb_step'] <= t_on).any() else float(disp['bb_L'][0])
@@ -8295,7 +8268,7 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
                 popt, pcov = curve_fit(model, tt[fit], uF[fit], p0=p0,
                                        bounds=((-np.inf, cfg.PERM_DC_BOUNDS[0]), (np.inf, cfg.PERM_DC_BOUNDS[1])))
                 res = uF[fit] - model(tt[fit], *popt)
-                tau_ac = autocorr_time(res)                # samples; the 5 k-step points are correlated
+                tau_ac = er.inefficiency(res)['s']           # statistical inefficiency (samples); the 5 k-step points are correlated
                 se = np.sqrt(np.diag(pcov)) * np.sqrt(tau_ac)
                 ss = np.sum((uF[fit] - np.mean(uF[fit])) ** 2)
                 F['trace'] = dict(step=st, t_lj=tt, uF=uF, fit=fit, u_inf=float(popt[0]), u_inf_se=float(se[0]),
@@ -8309,7 +8282,7 @@ def fit_perm_Dc(cfg, R, P, disp, free_offset=False, L0_override=None, L0_overrid
         # steady thickness (the steady window of the stress snapshots) for M from dL
         ws = disp['bb_step'] >= halt_ts
         if ws.sum() >= 4:
-            Lss, lo, hi, *_ = block_bootstrap_ci(disp['bb_L'][ws], cfg.ci_level)
+            Lss, lo, hi, *_ = run_mean_ci(disp['bb_L'][ws], cfg.ci_level)
             F['L_ss'], F['L_ss_ci'] = float(Lss), (float(lo), float(hi))
         elif ws.any():
             F['L_ss'], F['L_ss_ci'] = float(np.mean(disp['bb_L'][ws])), (np.nan, np.nan)
@@ -8385,7 +8358,7 @@ def perm_skin_test(cfg, F, ells=None, y_override=None, amps='theory'):
 def perm_M_estimates(cfg, P, F):
     """M = dP_ext L_ss/(2 |u_F|) from (bb) the steady thickness change L_0 - L_ss, (prof) the
     steady-profile parabola c = u_F/L_0 and (trace) the fitted asymptote u_F(inf).  dP_ext is
-    the MEASURED piston difference (block-bootstrap CI) when the flux loader has it, else the
+    the MEASURED piston difference (run-average CI) when the flux loader has it, else the
     applied one; every CI combines the relative half-widths in quadrature.  L_ss (the steady
     compressed thickness, the state the modulus describes) is the primary L (2026-10-02; L_0
     before); the L_0 variants are stored as M_L0.  Falls back to L_0 when L_ss is missing."""
@@ -8496,7 +8469,7 @@ def add_perm_displacement(cfg, R, P, verbose=True):
     T = F.get('trace')
     if T is not None:
         say(f"  D_c (thickness trace, zero-IC series) = {T['Dc']:.4e} +/- {T['Dc_se']:.1e} sigma^2/tau  "
-            f"(u_F(inf) = {T['u_inf']:.2f} +/- {T['u_inf_se']:.2f} sigma, R^2 = {T['R2']:.3f}, tau_ac = {T['tau_ac']:.0f} samples);  "
+            f"(u_F(inf) = {T['u_inf']:.2f} +/- {T['u_inf_se']:.2f} sigma, R^2 = {T['R2']:.3f}, s = {T['tau_ac']:.0f} samples);  "
             f"tau_1 = {T['tau1']:.0f} tau = {T['tau1'] / cfg.dt_lj / 1e6:.2f}M steps")
     say(f"  steady profile: c = u_F/L_0 = {F['c']:.4f} [{F['c_lo']:.4f}, {F['c_hi']:.4f}] (parabola R^2 = {F['parab_R2']:.3f})"
         + (f";  L_ss = {F['L_ss']:.2f} sigma (bounding box; dL = {F['L0_bb'] - F['L_ss']:.2f} from the bounding-box L_0 {F['L0_bb']:.2f}, eps_F = {(F['L0_bb'] - F['L_ss']) / F['L0']:.4f})" if 'L_ss' in F else ''))
@@ -8721,7 +8694,7 @@ def _perm_stage(cfg, R, P, pathfn, skip=0, q_set=None, end=0):
     q_set > 0 (velocity control): the flux is prescribed, so the stage is steady from its start unless the
     prescribed velocity differs from the one the gel was at, in which case dP relaxes over tau_1.  The
     window is therefore the longest trailing fraction (up to the WHOLE stage) over which neither the
-    measured dP nor the N_permeate slopes drift; dP = its block-bootstrap mean over that window (the
+    measured dP nor the N_permeate slopes drift; dP = its run average over that window (the
     thermal noise of the membrane sits here: expected SE sqrt(2 kT L/(kappa A T))).
     kappa: 'v_measured' = q_set L/dP_meas (primary under velocity control: no flux error),
     'N_measured' = the N-slope Q with the measured dP (primary under pressure control; under velocity
@@ -8795,8 +8768,8 @@ def _perm_stage(cfg, R, P, pathfn, skip=0, q_set=None, end=0):
     if F['z_feed'] is not None and win.sum() >= 3:       # the feed piston's own speed over the window (= q_set under velocity control)
         F['v_feed'] = float(-np.polyfit(st[win] * cfg.dt_lj, F['z_feed'][win], 1)[0])
     if have_dp and win.sum() >= 4:
-        m, lo, hi, blk, tau = block_bootstrap_ci(F['dP_series'][win], cfg.ci_level)
-        F['dP_meas'], F['dP_meas_lo'], F['dP_meas_hi'], F['dP_tau'] = float(m), float(lo), float(hi), float(tau)
+        m, lo, hi, n_ind, s_in = run_mean_ci(F['dP_series'][win], cfg.ci_level)
+        F['dP_meas'], F['dP_meas_lo'], F['dP_meas_hi'], F['dP_tau'] = float(m), float(lo), float(hi), float(s_in)
     live = P.get('flux') or {}
     F['dP_app'] = float(live.get('dP_app', np.nan))
     Lg = P['L_gel']

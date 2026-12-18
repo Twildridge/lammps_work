@@ -20,7 +20,7 @@ G is estimated the way the compression notebooks estimate M and G:
     CI = t-interval over the plateau's time blocks (+) the reference's own interval (+) the strain's, in quadrature (2026-12-16);
   * M_piston  <-> G_series:   the fine block-averaged bulk sigma^t_xz(t) series
     (stress_series_*, the analog of piston_force_avg) read over the longest
-    drift-free trailing window with the same circular block bootstrap;
+    drift-free trailing window with the same run-average error (statistical inefficiency, lib/errors.py);
   * sign convention = the uniaxial decks': normal components compression-
     POSITIVE (-stress/atom), shear components in the mechanical sign
     (sigma_xz = +G gamma for gamma > 0); P_th = +(1/3) tr sigma^t;
@@ -40,7 +40,7 @@ G is estimated the way the compression notebooks estimate M and G:
     hold, kappa = D_c/G  (= k/eta, the same kappa as D_c/M in compression);
   * P_th = (1/3) tr(sigma^t) (compression positive) is the P* = 1.5 check.
 
-Shared machinery (style, readers, block bootstrap, plateau window, formatting,
+Shared machinery (style, readers, run average, plateau window, formatting,
 smart_legend, annotate_box, the Expanse puller) is imported from uniaxial.py;
 nothing statistical is re-implemented here.
 
@@ -102,7 +102,7 @@ import uniaxial as uni  # noqa: E402
 WONG, EVO_CMAP, GEL_SHADE = uni.WONG, uni.EVO_CMAP, uni.GEL_SHADE
 level_color, setup_style = uni.level_color, uni.setup_style
 sig, fmt_step, fmt_val_unc, fmt_ci, fmt_mu = uni.sig, uni.fmt_step, uni.fmt_val_unc, uni.fmt_ci, uni.fmt_mu
-mean_ci, block_bootstrap_ci, plateau_window = uni.mean_ci, uni.block_bootstrap_ci, uni.plateau_window
+mean_ci, run_mean_ci, plateau_window = uni.mean_ci, uni.run_mean_ci, uni.plateau_window
 smart_legend, annotate_box, robust_ylim, rolling_mean, subsample = (uni.smart_legend, uni.annotate_box,
                                                                      uni.robust_ylim, uni.rolling_mean, uni.subsample)
 COMP = ('xx', 'yy', 'zz', 'xy', 'xz', 'yz')          # column order of every tensor/profile file
@@ -636,15 +636,15 @@ def load_reference(cfg, verbose=True):
     Rf['Pth'] = mean_ci((T[:, CI['xx']] + T[:, CI['yy']] + T[:, CI['zz']]) / 3.0, cfg.ci_level)
     Rf['N1_p'] = mean_ci(tp[:, CI['xx']] - tp[:, CI['yy']], cfg.ci_level)
     Rf['N2_p'] = mean_ci(tp[:, CI['yy']] - tp[:, CI['zz']], cfg.ci_level)
-    # fine series: block bootstrap of the bulk TOTAL sigma^t_xz (minus the xz baseline) -- the analog of P_ref;
+    # fine series: run average of the bulk TOTAL sigma^t_xz (minus the xz baseline) -- the analog of P_ref;
     # the polymer partial series is kept for the check
     S = read_series(cfg.path('stress_series_ref'))
     Rf['series'] = S
     Rf['b_xz'] = float(np.nanmean(Rf['pore']['xz'])) if 'pore' in Rf else 0.0
-    # plate shear force over the reference window (block bootstrap) -> reference for G_plate
+    # plate shear force over the reference window (run average) -> reference for G_plate
     if S is not None and 'S_plate' in S and len(S['step']) >= 2:
         R['plate_src'] = 'series'                    # block-averaged in the deck (2026-09-25 deck)
-        m, lo, hi, blk, tau = block_bootstrap_ci(S['S_plate'], cfg.ci_level)
+        m, lo, hi, n_ind, s_in = run_mean_ci(S['S_plate'], cfg.ci_level)
         Rf['S_plate_ref'], Rf['S_plate_ref_lo'], Rf['S_plate_ref_hi'] = m, lo, hi
     else:
         PS = read_plate_S(cfg)                       # instantaneous samples of the whole-run plate file (fallback)
@@ -654,12 +654,12 @@ def load_reference(cfg, verbose=True):
             nf = float(tp_ts[1] - tp_ts[0]) if len(tp_ts) > 1 else 0.0
             w = (PS['step'] > tp_ts[0] - nf) & (PS['step'] <= tp_ts[-1])
             if w.sum() >= 4:
-                m, lo, hi, blk, tau = block_bootstrap_ci(PS['S'][w], cfg.ci_level)
+                m, lo, hi, n_ind, s_in = run_mean_ci(PS['S'][w], cfg.ci_level)
                 Rf['S_plate_ref'], Rf['S_plate_ref_lo'], Rf['S_plate_ref_hi'] = m, lo, hi
     if S is not None and len(S['step']) >= 2:
-        m, lo, hi, blk, tau = block_bootstrap_ci(S['sp_xz'] + S['ss_xz'] - Rf['b_xz'], cfg.ci_level)
+        m, lo, hi, n_ind, s_in = run_mean_ci(S['sp_xz'] + S['ss_xz'] - Rf['b_xz'], cfg.ci_level)
         Rf['S_ref'], Rf['S_ref_lo'], Rf['S_ref_hi'] = m, lo, hi
-        m, lo, hi, blk, tau = block_bootstrap_ci(S['sp_xz'], cfg.ci_level)
+        m, lo, hi, n_ind, s_in = run_mean_ci(S['sp_xz'], cfg.ci_level)
         Rf['S_ref_pp'], Rf['S_ref_pp_lo'], Rf['S_ref_pp_hi'] = m, lo, hi
     else:
         v, h = Rf.get('net_xz_int', Rf['sp_xz_int']), Rf.get('net_xz_int_half', Rf['sp_xz_int_half'])
@@ -678,7 +678,7 @@ def load_reference(cfg, verbose=True):
     if cfg.two_pist and S is not None and 'gamma' in S and len(S['step']) >= 2:
         # tracking-slab strain at gamma = 0: the trackers are zeroed on ONE instantaneous configuration, so the
         # window mean (not 0) is the strain origin -- thermal strain noise would otherwise offset every level
-        m, lo, hi, blk, tau = block_bootstrap_ci(S['gamma'], cfg.ci_level)
+        m, lo, hi, n_ind, s_in = run_mean_ci(S['gamma'], cfg.ci_level)
         Rf['gamma_ref'], Rf['gamma_ref_half'] = float(m), float(0.5 * (hi - lo))
         say(f"  reference tracking-slab strain: <gamma_trk> = {m:+.5f} [{lo:+.5f}, {hi:+.5f}]  (subtracted from every level's interior strain)")
     R['ref'] = Rf
@@ -1137,7 +1137,7 @@ def load_level(cfg, R, lvl, verbose=True, phase='c'):
             L['PF'] = plateau_window(S['step'][hold], S['st_xz'][hold], cfg.plateau_frac_auto, cfg.ci_level)
             p = L['PF']
             say(f"  series plateau <sigma^t_xz> = {p['mean']:+.5f} [{p['lo']:+.5f}, {p['hi']:+.5f}]  "
-                f"(auto window last {p['frac']:.0%} of the hold, n={p['n']}, block={p['block']}, tau~{p['tau']:.1f})"
+                f"(auto window last {p['frac']:.0%} of the hold, n={p['n']}, s={p['s']:.1f} samples, {p['n_ind']:.0f} independent)"
                 + ('  DRIFT WARNING: no drift-free window -- extend the hold' if p.get('warn') else ''))
     else:
         say('  NOTE: no stress_series file -> G_series skipped')
@@ -1770,7 +1770,7 @@ def fig_series(cfg, R, L):
     if 'PF' in L:
         p = L['PF']
         annotate_box(axL, f"plateau $\\langle\\sigma^t_{{xz}}\\rangle$ = {fmt_val_unc(p['mean'], 0.5 * (p['hi'] - p['lo']))}\n"
-                          f"last {p['frac']:.0%} of the hold, n={p['n']}, block={p['block']}", loc='upper right', fontsize=12)
+                          f"last {p['frac']:.0%} of the hold, n={p['n']}, $s$={p['s']:.1f}", loc='upper right', fontsize=12)
     return _save(fig, cfg, 'shear_stress_history', L['lvl'])
 
 
@@ -2033,7 +2033,7 @@ def fig_ref_normal_stress(cfg, R, stem='ref_normal_stress'):
     """The three TOTAL normal stresses before shearing starts (the gamma = 0 reference
     window of Phase 1.5; compression-positive).  (a) bulk sigma^t_xx, sigma^t_yy,
     sigma^t_zz from the fine block-averaged series (+ P_th = tr/3), window means with
-    block-bootstrap CIs and the lateral pre-stress sigma^t_xx - sigma^t_zz, sigma^t_yy -
+    run-average CIs and the lateral pre-stress sigma^t_xx - sigma^t_zz, sigma^t_yy -
     sigma^t_zz; (b) their window-mean z-profiles (whole box).  In the solvent reservoirs /
     film the three MUST coincide at P_bath (a fluid is isotropic) -- a check of the
     stress/atom normalization; inside the gel a lateral component away from sigma^t_zz is
@@ -2061,7 +2061,7 @@ def fig_ref_normal_stress(cfg, R, stem='ref_normal_stress'):
         pth = (tser['xx'] + tser['yy'] + tser['zz']) / 3.0
         stats, lines = {}, []
         for c in DIAG:
-            m, lo, hi, blk, tau = block_bootstrap_ci(tser[c], cfg.ci_level)
+            m, lo, hi, n_ind, s_in = run_mean_ci(tser[c], cfg.ci_level)
             stats[c] = (m, lo, hi)
             axA.plot(st, tser[c], '-', color=col[c], lw=1.0, alpha=0.3)
             axA.plot(st, rolling_mean(tser[c], cfg.roll_win), '-', color=col[c], lw=2.4, alpha=0.95,
@@ -2070,10 +2070,10 @@ def fig_ref_normal_stress(cfg, R, stem='ref_normal_stress'):
                  label=r'$P_{th}=\frac{1}{3}\mathrm{tr}\,\sigma^t$')
         axA.axhline(cfg.P_BARO, color='k', ls=':', lw=1.4, alpha=0.8, label=f'$P_{{\\rm bath}} = {sig(cfg.P_BARO)}$')
         for c in ('xx', 'yy'):
-            m, lo, hi, blk, tau = block_bootstrap_ci(tser[c] - tser['zz'], cfg.ci_level)
+            m, lo, hi, n_ind, s_in = run_mean_ci(tser[c] - tser['zz'], cfg.ci_level)
             lines.append(f'$\\langle\\sigma^t_{{{c}}}-\\sigma^t_{{zz}}\\rangle$ = {fmt_val_unc(m, 0.5 * (hi - lo))}')
             Rf['prestress_' + c] = (float(m), float(lo), float(hi))
-        annotate_box(axA, 'lateral pre-stress (block bootstrap):\n' + '\n'.join(lines), loc='lower right', fontsize=12)
+        annotate_box(axA, 'lateral pre-stress (run average):\n' + '\n'.join(lines), loc='lower right', fontsize=12)
         axA.set_xlabel('time step'); axA.set_ylabel(r'$\sigma^t$  (bulk, compression-positive, LJ)')
         axA.set_title(f'(a) bulk values over the reference window (block-averaged every {int(st[1] - st[0])} steps)')
         axA.grid(alpha=0.3)

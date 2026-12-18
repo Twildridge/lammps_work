@@ -51,18 +51,20 @@ lammps_work/                    ← This git repository
 │   ├── isotropic_compression_{single,sweep}.ipynb ← Bulk modulus K (code in lib/isotropic.py, on top of lib/uniaxial.py)
 │   ├── calibration_analysis.ipynb           ← φ_f calibration / PMV sweep analysis (lib/volfrac.py)
 │   ├── manuscript_figures.ipynb          ← the paper's figures, editable per cell (lib/manuscript.py); the cross-deck comparison (lib/compare.py) at its end
+│   ├── error_analysis.ipynb              ← statistical-inefficiency plots (Allen & Tildesley Fig. 8.2) for the series behind the reported numbers, one figure per deck (lib/errors.py; 2026-12-18)
 │   ├── (one-piston analysis notebooks, the walled/angled/isolate/split/add_plates builders and run_analysis_notebook.sh → archive/scripts/, 2026-10-11;
 │   │    volume_of_mixing.ipynb, cavity_widom.py, clearance_sensitivity_cell.py → archive/, 2026-08)
 │   │
 │   ├── lib/                    ← ALL Python code (analysis modules, converters, CLI tools). Notebooks do
 │   │   │                          `sys.path.insert(0, 'lib')`; shell scripts call `$SCRIPT_DIR/lib/<tool>.py`
 │   │   │   # analysis modules (imported by the notebooks)
-│   │   ├── uniaxial.py                      ← all analysis code behind the uniaxial_* notebooks and the archived one-piston ones (Config, readers, Terzaghi, plateau bootstrap, G, D_c, figures)
+│   │   ├── uniaxial.py                      ← all analysis code behind the uniaxial_* notebooks and the archived one-piston ones (Config, readers, Terzaghi, plateau window, G, D_c, figures)
 │   │   ├── shear.py                         ← all shear analysis code for both shear decks (mirrors uniaxial.py and imports its machinery; G_STRAIN = M_STRAIN's counterpart)
 │   │   ├── isotropic.py                          ← all bulk-modulus analysis code (on top of uniaxial.py)
 │   │   ├── volfrac.py                       ← Voronoi volume fraction + λ calibration (shared with calibration_analysis.ipynb)
 │   │   ├── calib_sweep.py                   ← calibration sweep: grid, sync, per-dump Voronoi + z profiles (calibration_analysis.ipynb)
 │   │   ├── psd.py                           ← geometric porosity + pore-size distribution (2026-09-24)
+│   │   ├── errors.py                        ← errors of run averages, fluctuations and correlation functions after Allen & Tildesley 8.3–8.4 (statistical inefficiency from block averages and from the FFT correlation function); used by every module (2026-12-18)
 │   │   ├── chempot.py                       ← solvent chemical potential profile: Widom reduction of the mu_traj dumps + μ_s → pore pressure (2026-12-09)
 │   │   │   # data-file converters / CLI tools (imported by the converter notebooks, or run as `python scripts/lib/<tool>.py`)
 │   │   ├── slab_two_pistons_periodic.py              ← CONVERTER: equilibrated periodic slab → two-piston (feed/permeate) data file
@@ -83,7 +85,7 @@ lammps_work/                    ← This git repository
 │   │   ├── plot_piston_data.py              ← Plot piston position and velocity (multi-piston aware: one line per piston + pressure / flux panels)
 │   │   └── plot_eos.py                      ← Plot P* vs ρ* for EOS sweeps (pure_solvent / pure_polymer with PHASE_SWEEP=1)
 │   │
-│   └── tests/                  ← lint_lmp.py (deck linter), make_fixtures.py + run_plot_tests.sh + run_notebook_tests.sh + lib_headless_test.py
+│   └── tests/                  ← lint_lmp.py (deck linter), make_fixtures.py + run_plot_tests.sh + run_notebook_tests.sh + lib_headless_test.py + errors_test.py
 │
 ├── lammps_build/               ← build_lammps.sh (Expanse: 22Jul2025_update3, MPI+OpenMP, CMake), build_lammps_pod.sh (Pod, same options, 2026-11-18) + the logs of the builds in use + README (2026-10-11; was scripts/)
 │
