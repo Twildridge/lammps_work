@@ -1,0 +1,26 @@
+{
+ "allocation": "1 node(s) x 128 tasks x 1 thread(s)",
+ "cluster": "expanse",
+ "commit": "commit cc889fb",
+ "continuation": null,
+ "dataname": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1",
+ "deck": "calibration_sweep",
+ "deck_file": "pure_solvent.lmp",
+ "dt": 0.005,
+ "ended": "2026-12-18 00:15:49",
+ "final_data": [
+  "puresolv_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1_1.0_0.0_300000.data"
+ ],
+ "input_data": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1.data",
+ "interaction": "1.0_0.0",
+ "job_id": "56560254",
+ "job_name": "calib_p1.25",
+ "nsteps": "300000",
+ "run_dir": "/home/dpollard/Documents/lammps_runs/calibration_sweep/pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1_1.0_0.0_20261218_001248",
+ "run_name": "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1_1.0_0.0_20261218_001248",
+ "started": "2026-12-18 00:12:48",
+ "status": "complete",
+ "steps_done": 360257,
+ "vars": "-var dataname isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1 -var interaction 1.0_0.0 -var epsSS 1.0 -var epsSP 0.0 -var nsteps 300000 -var oldsteps 0 -var totsteps 300000 -var wall_timeout 300 -var press_target 1.25 -var vel_seed 77777 -var calib_frames 5 -var calib_dump_every 2000 -var box_freq 100 -var strains 0.1 -var strains_list 0.1 -var compressions 0.1 -var compressions_list 0.1 -var nsteps_eq 200000 -var nsteps_prod 100000",
+ "wall_seconds": 176
+}
