@@ -17,11 +17,12 @@ Euler (V extensive in N_f, N_p at fixed T,P):
     V = N_f v̄_f + N_p v̄_p   →   φ_p = 1 − φ_f exactly; no dry-reference
                                   volume; v̄_p by closure, never fit separately.
 
-Per pressure, the analysis fits ln⟨V⟩ vs ln N_f (spline/cubic) across the
-composition grid and differentiates analytically:
+Per pressure, the analysis fits a cubic of V/N in X = N_f/N (N = N_f + N_p)
+across the composition grid and differentiates analytically:
 
-    φ_f^th(N_f, P) = ∂ln⟨V⟩/∂ln N_f |_P
-    v̄_f = φ_f^th · V / N_f ;    v̄_p = (V − N_f v̄_f)/N_p   (Euler closure)
+    v̄_f = ∂V/∂N_f |_P = q(X) + (1 − X) q'(X),      V/N = q(X)
+    φ_f^th(N_f, P) = ∂ln⟨V⟩/∂ln N_f |_P = v̄_f N_f / V
+    v̄_p = (V − N_f v̄_f)/N_p                         (Euler closure)
 
 The same boxes get a Python-side Voronoi pass (`scripts/lib/volfrac.py`, the
 identical code path as production analysis):

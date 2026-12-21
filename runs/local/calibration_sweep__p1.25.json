@@ -1,0 +1,10 @@
+{
+ "cluster": "expanse",
+ "dataname": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1",
+ "deck": "calibration_sweep",
+ "matched": "from the file names and download times in flow_data_local (lib/run_record.py cross_reference)",
+ "run_id": "p1.25",
+ "run_names": [
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.25_rep1_1.0_0.0_20261218_001248"
+ ]
+}

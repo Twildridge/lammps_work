@@ -1,0 +1,26 @@
+{
+ "cluster": "expanse",
+ "dataname": "isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_pstar1.50_rep1",
+ "deck": "calibration_sweep",
+ "matched": "from the file names and download times in flow_data_local (lib/run_record.py cross_reference)",
+ "run_id": "p1.50",
+ "run_names": [
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf102400_pstar1.50_rep1_1.0_1.0_20261217_043455",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf102400_pstar1.50_rep2_1.0_1.0_20261217_093859",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf118900_pstar1.50_rep1_1.0_1.0_20261217_025910",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf118900_pstar1.50_rep2_1.0_1.0_20261217_030025",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar1.50_rep1_1.0_1.0_20261217_025500",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_pstar1.50_rep2_1.0_1.0_20261217_025914",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_pstar1.50_rep1_1.0_1.0_20261218_000629",
+  "pure_polymer_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_polymer_only_pstar1.50_1.0_0.0_20261217_025502",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf102400_solvent_only_pstar1.50_rep1_1.0_0.0_20261216_195258",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf102400_solvent_only_pstar1.50_rep2_1.0_0.0_20261217_030724",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf118900_solvent_only_pstar1.50_rep1_1.0_0.0_20261216_151920",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf118900_solvent_only_pstar1.50_rep2_1.0_0.0_20261216_195257",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_solvent_only_pstar1.50_rep1_1.0_0.0_20261216_151423",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf138000_solvent_only_pstar1.50_rep2_1.0_0.0_20261216_151647",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf75900_solvent_only_pstar1.50_rep1_1.0_0.0_20261217_073935",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.50_rep1_1.0_0.0_20261217_073614",
+  "pure_solvent_isolated_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_nf88200_solvent_only_pstar1.50_rep2_1.0_0.0_20261217_073934"
+ ]
+}

@@ -21,11 +21,14 @@ Euler (V extensive in N_f, N_p at fixed T,P):
     V = N_f v̄_f + N_p v̄_p   →   φ_p = 1 − φ_f exactly; no dry-reference
                                   volume; v̄_p by closure, never fit separately.
 
-Per pressure the calibration fits ln⟨V⟩ vs ln N_f over the composition grid
-and differentiates analytically:
+Per pressure the calibration fits a cubic of V/N in X = N_f/N (N = N_f + N_p)
+over the composition grid and differentiates analytically (since 2026-12-21;
+before that a cubic of ln⟨V⟩ in ln N_f, which the random-network sweep showed
+to be too stiff):
 
-    φ_f^th(N_f, P) = ∂ln⟨V⟩/∂ln N_f |_P
-    v̄_f = φ_f^th · V / N_f ;    v̄_p = (V − N_f v̄_f)/N_p     (Euler closure)
+    v̄_f = ∂V/∂N_f |_P = q(X) + (1 − X) q'(X),      V/N = q(X)
+    φ_f^th(N_f, P) = ∂ln⟨V⟩/∂ln N_f |_P = v̄_f N_f / V
+    v̄_p = (V − N_f v̄_f)/N_p                         (Euler closure)
 
 The SPATIAL estimator is the periodic Voronoi pass in this module (Python
 voro++ only — NO tessellation in any .lmp):
@@ -75,7 +78,7 @@ MOBILE_TYPES = (1, 2, 3)
 # network, calibration_lambda_<network>.json, and never changes this line: to move the notebooks
 # to another network's calibration, edit the name here (2026-12-16).
 CALIBRATION_DIR  = Path(__file__).resolve().parent.parent / 'calibration'
-CALIBRATION_JSON = CALIBRATION_DIR / 'calibration_lambda_5beads_tall_rho04_new.json'
+CALIBRATION_JSON = CALIBRATION_DIR / 'calibration_lambda_10beads_wide_rho04_random.json'   # random 10-bead network (2026-12-21); diamond: calibration_lambda_5beads_tall_rho04_new.json
 
 
 # ---------------------------------------------------------------------------
