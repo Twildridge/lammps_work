@@ -104,7 +104,7 @@ is wider than half the box and `rigid` mis-reconstructs it):
 
 `aveforce` gives every bead the group-average force plus `fz`, so the applied load is −P A on the whole sheet and
 the damping on the sheet is N·C_pist·v.  The pistons are not thermostatted (as in the paper); the viscous term
-removes their thermal energy.  The bead mass is a deck variable (`mass 5/6/7 ${piston_mass}`, default 1000).
+removes their thermal energy.  The bead mass is a deck variable (`mass 5/6/7 ${piston_mass}`, default 1000; 10 in `uniaxial_permeation` since 2026-12-22).
 
 **The damper is a settle aid only (permeation deck, 2026-09-23).**  Under steady flow the drag acts as a pressure
 C·v·N/A on each sheet: in the 2026-09-22 run (v ≈ 2×10⁻⁴ σ/τ, C ≈ 16–19, N ≈ 23,300, A ≈ 2320) that is ≈ 0.037 per

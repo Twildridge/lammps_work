@@ -151,8 +151,12 @@ variable min_iter      index 1000         # minimize iterations (index: -var ove
 variable timestep_gentle equal 0.001      # only if a gentle NVT stage is ever re-enabled (unused)
 
 # ----- NPT-piston knobs (2026-09-16) -----
-# piston_mass: mass of EVERY piston bead (paper: 1000).  Applied with `mass 5/6/7`
-#   after read_data so ONE data file serves any choice (the file lists 1.0).
+# piston_mass: mass of EVERY piston bead.  Applied with `mass 5/6/7` after read_data so ONE data
+#   file serves any choice (the file lists 1.0).  10 since 2026-12-22 (the paper's 1000 until then):
+#   at 1000 the two sheets carry ~28000 mass per unit area, and against the gel's compliance that is
+#   an oscillator with a period of ~1.5 M steps.  random_10b_wide_perm_1 and _2 both loaded the gel
+#   to 2.2x the steady drag at the end of the ramp and rang for ~2 M steps.  At 10 the period is far
+#   below the 1 M-step ramp, so the load follows the ramp.
 # K_solv: solvent bulk modulus at P*=1.5 used ONLY for the critical-damping
 #   estimate below.  No measured value is recorded in the repo yet (plot_eos.py
 #   computes K_T from the pure_solvent sweep but nothing is written down), so the
@@ -174,7 +178,7 @@ variable timestep_gentle equal 0.001      # only if a gentle NVT stage is ever r
 # dp_piston: applied pressure step dP (P_feed = P_target + dP in production).
 # npt_piston_steps: length of the Phase-1 settle; the printed piston period tells
 #   you whether it is enough (aim for >= 3-5 periods).
-variable piston_mass      index 1000.0
+variable piston_mass      index 10.0
 variable K_solv           index 10.0
 variable c_pist_frac      index 1.0
 variable damp_prod        index 0          # 0 = drop the piston damper in Phase 2 (edit here or -var damp_prod 1)
@@ -190,13 +194,16 @@ variable two_pi           equal 6.283185307179586   # 2*pi (no PI constant neede
 # ramp and landed at the ramp end with the pistons at 10x their steady velocity.  With seat_support = 1
 # the support sheet (transparent to solvent, so moving it displaces no solvent) is moved up at seat_vel
 # after the settle until the polymer-support pair force / area, averaged over 2000 steps, reaches
-# seat_frac * dP: first contact of the gel face, a load far below the drive's.  The travel is capped
+# seat_frac * dP.  seat_frac was 0.02 until 2026-12-22: a few dangling chain ends reach that, and in
+# random_10b_wide_perm_2 the support stopped after 2 sigma with the dense gel still 6 sigma above it.
+# 0.2 takes the support into the fringe; the gel cannot follow at seat_vel (its drag is far larger),
+# and drifts back by only a few tenths of a sigma during the hold.  The travel is capped
 # at the Rg bottom edge of the gel and at seat_max.  The support then stays where it stopped and the
 # system is held for seat_hold_steps before the thickness baseline and the reference window, so the
 # reference state, L0 and traj_ref (the notebook's support plane) are those of the seated gel.
 variable seat_support     index 1          # 0 = leave the support where the data file has it
 variable seat_vel         index 0.01       # support speed (sigma/tau)
-variable seat_frac        index 0.02       # contact: F_poly_supp/A >= seat_frac * dP
+variable seat_frac        index 0.2        # contact: F_poly_supp/A >= seat_frac * dP
 variable seat_max         index 25.0       # cap on the travel (sigma)
 variable seat_hold_steps  index 500000     # hold after seating (= l0_avg_steps: the L0 means cover the seated state)
 
