@@ -40,9 +40,16 @@ Physics conventions (see the Notes section at the end of either notebook):
     reservoir at z/Lz ~ baseline_zf (one scalar per stress component)
   * uniaxial strain (fixed lateral box):  sigma'_zz = M eps,  sigma'_xx = lambda eps,
     lambda = M - 2G  ->  sigma'_zz/sigma'_xx = M/(M - 2G)  ->  G = (sigma'_zz - sigma'_xx)/(2 eps)
-  * M_network = (<sigma'_zz>_interior,plateau - sigma'_zz,ref) / eps_applied
-    M_piston  = (<F_z/A>_plateau - P_ref) / eps_applied          (M_SUBTRACT_REF; each estimator
+  * M_network = (<sigma'_zz>_interior,plateau - sigma'_zz,ref) / eps
+    M_piston  = (<F_z/A>_plateau - P_ref) / eps                  (M_SUBTRACT_REF; each estimator
     subtracts its own eps = 0 reading -- the piston preload and the profile bias differ by ~0.002)
+  * eps is the compression-positive strain of the network in the frame cfg.STRAIN_FRAME (2026-12-21):
+    'eulerian' (default)  eps = -eps_zz = -du_z/dz, the slope against the CURRENT position (= 1/J - 1,
+                          J = L/L0; thickness strains are L0/L - 1)
+    'lagrangian'          eps = -du_z/dZ, the slope against the REFERENCE position (= 1 - J; thickness
+                          strains are 1 - L/L0) -- every number computed before 2026-12-21
+    The stresses do not depend on the frame, so at one level  secant(eulerian) = secant(lagrangian) x J.
+    L['eps'] and L['lvl'] stay the applied level (a label and the file tag) in both frames.
   * D_c from the consolidation fit of the polymer displacement u_z(z,t) during a hold between
     two drained plates: modes sin(2 m pi zeta) and cos(2 m pi zeta) - 1 decaying as
     exp(-4 m^2 pi^2 D_c t/L^2), tau_1 = L^2/(4 pi^2 D_c)  (2026-09-28; the earlier
@@ -378,6 +385,14 @@ class Config:
                                           # 'applied': the piston-travel target (the pre-2026-10-03 behavior).
                                           # L['eps'] stays the applied level everywhere (identity, x axes of the D_c and
                                           # kappa sweeps); L['eps_M'] / L['eps_M_src'] is what M, G and kappa divide by.
+    STRAIN_FRAME: str = 'eulerian'        # the frame of EVERY measured strain (2026-12-21; citation notes 6.1b-6.1f):
+                                          # 'eulerian': gradients against the CURRENT position -- the denominators are
+                                          #   -eps_zz = -du_z/dz (uniaxial) and 1/J - 1 (isotropic); a thickness or volume
+                                          #   strain is L0/L - 1 or V0/V - 1.
+                                          # 'lagrangian': gradients against the REFERENCE position -- -du_z/dZ, 1 - J,
+                                          #   1 - L/L0, 1 - V/V0.  Reproduces the numbers computed before 2026-12-21.
+                                          # Magnitudes stay compression-positive in both.  Written into every record
+                                          # file; records of the other frame are refused (check_record_frame).
     DISP_TRIM_BINS: int = 3               # populated bins dropped at each face before the line fit (the diffuse
                                           # faces and the contact layers are not in the uniform-stress interior)
     DISP_MAX_FRAMES: int = 0              # plateau frames paired with the reference (0 = all of them)
@@ -490,6 +505,7 @@ class Config:
         assert self.mode in ('compression', 'permeation'), "mode must be 'compression' or 'permeation'"
         assert self.PARTIAL_NORM in ('raw', 'share'), "PARTIAL_NORM must be 'raw' or 'share'"
         assert self.MU_VBAR in ('pure', 'gel'), "MU_VBAR must be 'pure' or 'gel'"
+        assert self.STRAIN_FRAME in STRAIN_FRAMES, f"STRAIN_FRAME must be one of {STRAIN_FRAMES}"
         if self.mode == 'compression':
             assert self.COMP_LEVELS, 'COMP_LEVELS is empty -- list at least one level, e.g. ["0.10"]'
         self.COMP_LEVELS = [str(l) for l in self.COMP_LEVELS]
@@ -700,7 +716,8 @@ def read_ave_chunk_file(filepath):
 
 
 def read_strain_file(filepath):
-    """strain_zz: step L_initial L_current -> (steps, eps = (L0 - L)/L0)."""
+    """strain_zz: step L_initial L_current -> (steps, (L0 - L)/L0).  The reference-length (Lagrangian)
+    thickness strain as the deck wrote it; to_frame(cfg, .) puts it in cfg.STRAIN_FRAME."""
     arr = np.atleast_2d(np.loadtxt(filepath, comments='#'))
     ts = arr[:, 0].astype(int)
     L0, L = arr[:, 1], arr[:, 2]
@@ -1392,6 +1409,9 @@ def load_disp(cfg, R, lvl, halt_ts=None):
 # traj_ref, binned by the reference z (Lagrangian).  Runs since 2026-10-03 also write
 # disp_z_polymer_cum (displace/atom never reset after the reference, binned by CURRENT z),
 # the fallback when the trajectories are not local: there du/dz = -eps/(1 - eps).
+# (eps above is the Lagrangian strain 1 - J.  Since 2026-12-21 cfg.STRAIN_FRAME picks which gradient
+# is reported: 'eulerian' -> -du/dz = 1/J - 1, 'lagrangian' -> -du/dZ = 1 - J; _fit_disp_line converts
+# the slope of whichever binning the files give.)
 def traj_timesteps(traj):
     """The timesteps a LAMMPS dump holds (one sequential pass, no parsing)."""
     ts = []
@@ -1454,10 +1474,103 @@ def load_ref_positions(cfg, R):
     return R['zref']
 
 
+# ---------------------------------------------------------------------------
+#  Strain frame (2026-12-21; citation notes 6.1b-6.1f)
+#
+#  One knob, cfg.STRAIN_FRAME, sets the frame of every measured strain.  With J = current / reference
+#  volume of a piece of network (uniaxial: J = L/L0) and compression-positive magnitudes:
+#      'lagrangian'   1 - J      = -du/dZ   (slope against the reference position)   1 - L/L0,  1 - V/V0
+#      'eulerian'     1/J - 1    = -du/dz   (slope against the current position)     L0/L - 1,  V0/V - 1
+#  The two are e_E = e_L/(1 - e_L) and e_L = e_E/(1 + e_E); they agree to first order.  Stresses do not
+#  depend on the frame, so a secant modulus obeys  secant_E = secant_L x J  at every level.
+# ---------------------------------------------------------------------------
+STRAIN_FRAMES = ('eulerian', 'lagrangian')
+
+
+def strain_frame(cfg):
+    """cfg.STRAIN_FRAME, validated ('eulerian' when the Config has no such field)."""
+    f = getattr(cfg, 'STRAIN_FRAME', 'eulerian')
+    if f not in STRAIN_FRAMES:
+        raise ValueError(f"STRAIN_FRAME must be one of {STRAIN_FRAMES} (got {f!r})")
+    return f
+
+
+def to_frame(cfg, e):
+    """A compression-positive strain measured against the REFERENCE size (1 - L/L0, 1 - V/V0 = 1 - J:
+    what the decks write) in cfg.STRAIN_FRAME: unchanged for 'lagrangian', e/(1 - e) = L0/L - 1 = 1/J - 1
+    for 'eulerian'.  Scalars and arrays."""
+    if strain_frame(cfg) == 'lagrangian':
+        return e
+    out = np.asarray(e, float) / (1.0 - np.asarray(e, float))
+    return float(out) if out.ndim == 0 else out
+
+
+def to_lagrangian(frame, e):
+    """A compression-positive strain given in `frame` (a frame name or a Config) as the Lagrangian 1 - J."""
+    frame = frame if isinstance(frame, str) else strain_frame(frame)
+    if frame == 'lagrangian':
+        return e
+    out = np.asarray(e, float) / (1.0 + np.asarray(e, float))
+    return float(out) if out.ndim == 0 else out
+
+
+def strain_J(frame, e):
+    """J = current / reference volume from a compression-positive strain in `frame` (name or Config)."""
+    return 1.0 - to_lagrangian(frame, e)
+
+
+def record_frame(rec):
+    """The strain frame of a record file; records written before 2026-12-21 carry none and are Lagrangian."""
+    return rec.get('STRAIN_FRAME', 'lagrangian')
+
+
+def check_record_frame(cfg, rec, what='record', say=print):
+    """True when `rec` is in cfg.STRAIN_FRAME.  Otherwise prints why it is refused and returns False:
+    strains and moduli of the two frames are not combined (the same rule as M_STRAIN)."""
+    if rec is None:
+        return False
+    if record_frame(rec) == strain_frame(cfg):
+        return True
+    say(f"  REFUSED: {what} {rec.get('run_id', '?')} ({rec.get('path', 'no path')}) holds {record_frame(rec)} strains, "
+        f"this notebook's STRAIN_FRAME is {strain_frame(cfg)!r}.  Rerun the notebook that writes it (or set the same STRAIN_FRAME).")
+    return False
+
+
+_EPS_TEX = {'lagrangian': {'disp': r'\varepsilon_{\rm disp}', 'rg': r'\varepsilon_{Rg}', 'bb': r'\varepsilon_{BB}',
+                           'applied': r'\varepsilon', 'plates': r'\varepsilon_\mathrm{plates}', '': r'\varepsilon'},
+            'eulerian': {'disp': r'-\epsilon_{zz}', 'rg': r'(L_0/L-1)_{Rg}', 'bb': r'(L_0/L-1)_{BB}',
+                         'applied': r'(L_0/L-1)_{\rm applied}', 'plates': r'(L_0/L-1)_\mathrm{plates}', '': r'-\epsilon_{zz}'}}
+_EPS_TXT = {'lagrangian': {'disp': 'eps_disp', 'rg': 'eps_rg', 'bb': 'eps_bb', 'applied': 'eps_applied', '': 'eps'},
+            'eulerian': {'disp': '-eps_zz', 'rg': 'L0/L-1 (Rg)', 'bb': 'L0/L-1 (BB)', 'applied': 'L0/L-1 (applied)', '': '-eps_zz'}}
+
+
+def eps_tex(frame, src=''):
+    """TeX (no dollars) of the compression-positive strain from source `src` in `frame` (name or Config)."""
+    return _EPS_TEX[frame if isinstance(frame, str) else strain_frame(frame)][src]
+
+
+def eps_txt(frame, src=''):
+    """Plain-text name of the same, for printed lines."""
+    return _EPS_TXT[frame if isinstance(frame, str) else strain_frame(frame)][src]
+
+
+def _den(cfg, s):
+    """A label written with the Lagrangian denominator '/\\varepsilon' (or '/2\\varepsilon') in cfg.STRAIN_FRAME:
+    unchanged for 'lagrangian', '/(-\\epsilon_{zz})' for 'eulerian'."""
+    if strain_frame(cfg) == 'lagrangian':
+        return s
+    return re.sub(r'/(2?)\\varepsilon(?![_A-Za-z])', lambda m: '/(-' + m.group(1) + r'\epsilon_{zz})', s)
+
+
 def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
     """Line through the interior of a binned displacement profile.  zc: bin centers (reference z
     for 'lagrangian', current z for 'eulerian'); um: mean displacement per bin; n_atoms: atoms per
-    bin per frame; per_frame: optional (n_frames, n_bins) stack for the frame-to-frame CI."""
+    bin per frame; per_frame: optional (n_frames, n_bins) stack for the frame-to-frame CI.
+    The slope s becomes the compression-positive strain of cfg.STRAIN_FRAME:
+        frame 'eulerian':    current-z bins -> -s            reference-z bins -> -s/(1 + s)
+        frame 'lagrangian':  current-z bins -> -s/(1 - s)    reference-z bins -> -s
+    (the two gradients are inverses of each other: 1 + du/dZ = 1/(1 - du/dz) = J).  Both CI half-widths
+    go through the same conversion."""
     idx = np.where(n_atoms >= cfg.Ncount_min)[0]
     trim = int(max(cfg.DISP_TRIM_BINS, 0))
     inner = idx[trim:len(idx) - trim] if len(idx) > 2 * trim + 3 else idx
@@ -1469,7 +1582,13 @@ def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
     resid = um - fit
     ss = np.sum((um[inner] - um[inner].mean()) ** 2)
     R2 = float(1.0 - np.sum(resid[inner] ** 2) / ss) if ss > 0 else np.nan
-    to_eps = (lambda s: -s) if coord == 'lagrangian' else (lambda s: -s / (1.0 - s))
+    frame = strain_frame(cfg)
+    if coord == frame:                                  # bins and frame agree: the slope is the strain
+        to_eps = lambda s: -s
+    elif frame == 'lagrangian':                         # current-z bins, reference-position strain
+        to_eps = lambda s: -s / (1.0 - s)
+    else:                                               # reference-z bins, current-position strain
+        to_eps = lambda s: -s / (1.0 + s)
     eps = float(to_eps(slope))
     tq = stats.t.ppf(0.5 + cfg.ci_level / 2, max(len(inner) - 2, 1))
     half_lsq = float(tq * np.sqrt(max(cov[0, 0], 0.0)) * abs(to_eps(slope + 1e-9) - to_eps(slope - 1e-9)) / 2e-9)
@@ -1483,7 +1602,7 @@ def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
     half = max(half_lsq, half_frames)
     return dict(zc=zc, u=um, n_atoms=n_atoms, idx=idx, inner=inner, slope=slope, icpt=icpt, fit=fit, resid=resid,
                 R2=R2, eps=eps, eps_lo=eps - half, eps_hi=eps + half, eps_half_lsq=half_lsq,
-                eps_half_frames=half_frames, per_frame_eps=pf_eps, coord=coord,
+                eps_half_frames=half_frames, per_frame_eps=pf_eps, coord=coord, frame=frame,
                 u_bot=float(um[idx[0]]), u_top=float(um[idx[-1]]))
 
 
@@ -1555,19 +1674,24 @@ def _strain_for_M(cfg, L):
         if src == 'disp' and np.isfinite(L.get('eps_disp', np.nan)):
             return float(L['eps_disp']), 'disp', float(L['eps_disp_hi'] - L['eps_disp_lo']) / 2
         if src == 'rg' and np.isfinite(L.get('eps_rg', np.nan)):
-            return float(L['eps_rg']), 'rg', 0.0
+            return float(L['eps_rg']), 'rg', 0.0               # already in cfg.STRAIN_FRAME (load_level)
         if src == 'applied':
-            return float(L['eps']), 'applied', 0.0
+            return float(to_frame(cfg, L['eps'])), 'applied', 0.0   # L['eps'] is the level label, 1 - L/L0
 
 
 EPS_LABEL = {'disp': r'network strain  $\varepsilon_{\rm disp}$  (steady displacement-profile slope)',
              'rg': r'measured strain  $\varepsilon_{Rg}$', 'applied': r'applied strain  $\varepsilon$'}
+EPS_LABEL_EULERIAN = {'disp': r'network strain  $-\epsilon_{zz}$  (steady displacement-profile slope, current position)',
+                      'rg': r'measured strain  $(L_0/L-1)_{Rg}$', 'applied': r'applied strain  $(L_0/L-1)_{\rm applied}$'}
 
 
 def eps_axis_label(levels):
-    """x-axis label for figures plotted against L['eps_M']."""
+    """x-axis label for figures plotted against L['eps_M'] (the frame is the levels' own, L['strain_frame'])."""
     srcs = {L.get('eps_M_src', 'applied') for L in levels}
-    return EPS_LABEL[srcs.pop()] if len(srcs) == 1 else r'strain  $\varepsilon$  (mixed sources: ' + ', '.join(sorted(srcs)) + ')'
+    frames = {L.get('strain_frame', 'lagrangian') for L in levels}
+    lab = EPS_LABEL_EULERIAN if frames == {'eulerian'} else EPS_LABEL
+    sym = r'$-\epsilon_{zz}$' if frames == {'eulerian'} else r'$\varepsilon$'
+    return lab[srcs.pop()] if len(srcs) == 1 else f'strain  {sym}  (mixed sources: ' + ', '.join(sorted(srcs)) + ')'
 
 
 # ---------------------------------------------------------------------------
@@ -1955,18 +2079,18 @@ def load_unload_state(cfg, R, lvl, L, verbose=True):
         L0 = float(arr[0, 1]) if arr is not None and arr[0, 1] else None
     rg = load2c(cfg.path('gel_dimensions_rg', lvl, phase='u'), 4)
     if rg is not None and L0:
-        U['strain_ts'], U['strain_eps'] = rg[:, 0], (L0 - rg[:, 3]) / L0
+        U['strain_ts'], U['strain_eps'] = rg[:, 0], to_frame(cfg, (L0 - rg[:, 3]) / L0)
         pl = rg[:, 0] >= U['halt_ts']
         U['eps_rg'] = float(np.mean(U['strain_eps'][pl])) if pl.any() else float(U['strain_eps'][-1])
     bb0 = load2c(cfg.path('gel_dimensions_bb', lvl), 4)
     bb = load2c(cfg.path('gel_dimensions_bb', lvl, phase='u'), 4)
     if bb is not None and bb0 is not None and bb0[0, 3] != 0:
-        U['bb_ts'], U['bb_eps'] = bb[:, 0], (bb0[0, 3] - bb[:, 3]) / bb0[0, 3]
+        U['bb_ts'], U['bb_eps'] = bb[:, 0], to_frame(cfg, (bb0[0, 3] - bb[:, 3]) / bb0[0, 3])
         pl = bb[:, 0] >= U['halt_ts']
         U['eps_bb'] = float(np.mean(U['bb_eps'][pl])) if pl.any() else float(U['bb_eps'][-1])
     ps = load2c(cfg.path('strain_piston', lvl, phase='u'), 4)
     if ps is not None:
-        U['pist_ts'], U['pist_eps'] = ps[:, 0], ps[:, 3]
+        U['pist_ts'], U['pist_eps'] = ps[:, 0], to_frame(cfg, ps[:, 3])
     # ---- load piston: block means only (the deck writes no raw piston_force in Phase 2c) ----
     ffa = cfg.path('piston_force_avg', lvl, phase='u')
     if ffa.exists():
@@ -2097,28 +2221,34 @@ def load_level(cfg, R, lvl, verbose=True):
     fs = cfg.path('strain_zz', lvl)
     if fs.exists():
         s_ts, s_eps = read_strain_file(fs)
+        s_eps = to_frame(cfg, s_eps)                       # every measured strain is in cfg.STRAIN_FRAME (2026-12-21)
         plat = s_ts >= L['halt_ts']
         L['eps_rg'] = float(np.mean(s_eps[plat])) if plat.any() else float(s_eps[-1])
         L['strain_ts'], L['strain_eps'] = s_ts, s_eps
     bb = load2c(cfg.path('gel_dimensions_bb', lvl), 4)
     if bb is not None and bb[0, 3] != 0:
         pl = bb[:, 0] >= L['halt_ts']
-        L['eps_bb'] = float(np.mean((bb[0, 3] - bb[pl, 3]) / bb[0, 3])) if pl.any() else float((bb[0, 3] - bb[-1, 3]) / bb[0, 3])
+        e_bb = to_frame(cfg, (bb[0, 3] - bb[:, 3]) / bb[0, 3])
+        L['eps_bb'] = float(np.mean(e_bb[pl])) if pl.any() else float(e_bb[-1])
     ps = load2c(cfg.path('strain_piston', lvl), 4)
     if ps is not None:
-        L['eps_boundary'] = float(np.median(ps[ps[:, 0] >= L['halt_ts'], 3]))
-    say(f"  strain: applied {L['eps']:.4f} | measured Rg {L.get('eps_rg', np.nan):.4f}  "
+        L['eps_boundary'] = float(np.median(to_frame(cfg, ps[ps[:, 0] >= L['halt_ts'], 3])))
+    L['strain_frame'] = frame = strain_frame(cfg)
+    L['eps_applied'] = float(to_frame(cfg, L['eps']))      # the level label 1 - L/L0 as a strain of this frame
+    say(f"  strain ({frame}: " + ('L0/L - 1' if frame == 'eulerian' else '1 - L/L0') + f"): applied {L['eps_applied']:.4f}"
+        + (f" (level {L['eps']:.4f})" if frame == 'eulerian' else '') + f" | measured Rg {L.get('eps_rg', np.nan):.4f}  "
         f"BB {L.get('eps_bb', np.nan):.4f}  boundary(diag) {L.get('eps_boundary', np.nan):.4f}")
     # ---- steady displacement profile -> the network strain (2026-10-03) ----
     L['disp_prof'] = D = fit_disp_profile(cfg, R, L)
     if D is not None:
         L['eps_disp'], L['eps_disp_lo'], L['eps_disp_hi'] = D['eps'], D['eps_lo'], D['eps_hi']
         say(f"  steady displacement profile ({D['src']}, {D['n_frames']} plateau frame(s), {D['coord']} bins, "
-            f"{len(D['inner'])} interior bins): slope strain eps_disp = {D['eps']:.4f} [{D['eps_lo']:.4f}, {D['eps_hi']:.4f}]"
+            f"{len(D['inner'])} interior bins): slope strain {eps_txt(frame, 'disp')} = {D['eps']:.4f} [{D['eps_lo']:.4f}, {D['eps_hi']:.4f}]"
             f"  R^2 = {D['R2']:.4f};  u at the faces {D['u_bot']:+.2f} / {D['u_top']:+.2f} sigma")
     L['eps_M'], L['eps_M_src'], L['eps_M_half'] = _strain_for_M(cfg, L)
-    say(f"  M, G, kappa divide by eps_{L['eps_M_src']} = {L['eps_M']:.4f} (M_STRAIN = {cfg.M_STRAIN!r})"
-        + ('' if L['eps_M_src'] == cfg.M_STRAIN else f"  -- FALLBACK: no eps_{cfg.M_STRAIN} for this level"))
+    say(f"  M, G, kappa divide by {eps_txt(frame, L['eps_M_src'])} = {L['eps_M']:.4f} (M_STRAIN = {cfg.M_STRAIN!r}, "
+        f"STRAIN_FRAME = {frame!r}; J = {strain_J(frame, L['eps_M']):.4f})"
+        + ('' if L['eps_M_src'] == cfg.M_STRAIN else f"  -- FALLBACK: no {cfg.M_STRAIN} strain for this level"))
 
     # ---- solvent density / mass fraction ---------------------------------
     fd = cfg.path('solvent_density_z', lvl)
@@ -2343,7 +2473,7 @@ def load_level(cfg, R, lvl, verbose=True):
         k_ = pm_ / eps
         kh = float(np.sqrt((dh / eps) ** 2 + (k_ * eps_h / eps) ** 2))
         L['K_uni'] = dict(dPi=float(pm_), dPi_half=dh, K=float(k_), lo=float(k_ - kh - L['M_sys']), hi=float(k_ + kh), nbins=len(dpi))
-        say(f"  mean network stress increment dPi = {pm_:.5f} ± {dh:.5f}  ->  K = dPi/eps = {k_:.4f} [{L['K_uni']['lo']:.4f}, {L['K_uni']['hi']:.4f}]"
+        say(f"  mean network stress increment dPi = {pm_:.5f} ± {dh:.5f}  ->  K = dPi/({eps_txt(cfg)}) = {k_:.4f} [{L['K_uni']['lo']:.4f}, {L['K_uni']['hi']:.4f}]"
             f"   (= M - 4G/3 of this level, from the three components)")
 
     # ---- two-piston: wet-piston bath check + solvent expelled (2026-09-16) ----
@@ -3826,6 +3956,10 @@ def _save(fig, cfg, stem, lvl=None):
 # ===========================================================================
 #  9. FIGURES -- SINGLE LEVEL
 # ===========================================================================
+STRAIN_YLABEL = {'lagrangian': r'compression strain  $\varepsilon=(L_0-L)/L_0$',
+                 'eulerian': r'compression strain  $L_0/L-1$  $(=1/J-1)$'}
+
+
 def _strain_unload_axis(ax, cfg, levels):
     """(b) of fig_strain (2026-10-12): the same three strains over the UNLOAD of every level that has one --
     retraction of both plates to the seated gap, then free re-swelling.  Zero = the seated reference (the
@@ -3840,15 +3974,15 @@ def _strain_unload_axis(ax, cfg, levels):
         t_end = float(U['ts'][-1])
         if 'strain_eps' in U:
             any_ = True
-            ax.plot(U['strain_ts'], U['strain_eps'], '-', color=col, lw=2.2, label=fr'$\varepsilon_{{Rg}}$ (from {lvl})')
+            ax.plot(U['strain_ts'], U['strain_eps'], '-', color=col, lw=2.2, label=fr'${eps_tex(cfg, "rg")}$ (from {lvl})')
         if 'bb_eps' in U:
             any_ = True
-            ax.plot(U['bb_ts'], U['bb_eps'], '--', color=col, lw=1.5, alpha=0.7, label=fr'$\varepsilon_{{BB}}$ (from {lvl})')
+            ax.plot(U['bb_ts'], U['bb_eps'], '--', color=col, lw=1.5, alpha=0.7, label=fr'${eps_tex(cfg, "bb")}$ (from {lvl})')
         if 'pist_eps' in U:
             any_ = True
-            ax.plot(U['pist_ts'], U['pist_eps'], '-', color=col, lw=3.2, alpha=0.30, label=r'$\varepsilon_\mathrm{piston}$ (diag)')
+            ax.plot(U['pist_ts'], U['pist_eps'], '-', color=col, lw=3.2, alpha=0.30, label=fr'${eps_tex(cfg, "plates")}$ (diag)')
         ax.axvspan(U['halt_ts'], t_end, color=col, alpha=0.06)
-        ax.axhline(L['eps'], color=col, ls=':', lw=1.0, alpha=0.6)
+        ax.axhline(to_frame(cfg, L['eps']), color=col, ls=':', lw=1.0, alpha=0.6)
         _mark_unload_times(ax, U, label=(i == 0))
         ax.annotate(f'final: Rg {sig(U.get("eps_rg", np.nan))}  BB {sig(U.get("eps_bb", np.nan))}',
                     (t_end, U.get('eps_rg', U.get('eps_bb', 0.0))), textcoords='offset points', xytext=(-6, 9), ha='right',
@@ -3889,26 +4023,26 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
             continue
         any_ = True
         st, L0, Lrg = S[:, 0], S[:, 1], S[:, 2]
-        eps_rg = (L0 - Lrg) / L0
-        ax.plot(st, eps_rg, '-', color=col, lw=2.2, label=fr'$\varepsilon_{{Rg}}$ (target {lvl})')
+        eps_rg = to_frame(cfg, (L0 - Lrg) / L0)
+        ax.plot(st, eps_rg, '-', color=col, lw=2.2, label=fr'${eps_tex(cfg, "rg")}$ (target {lvl})')
         BB = load2c(cfg.path('gel_dimensions_bb', lvl), 4)
         if BB is not None and BB[0, 3] != 0:
-            ax.plot(BB[:, 0], (BB[0, 3] - BB[:, 3]) / BB[0, 3], '--', color=col, lw=1.5, alpha=0.7,
-                    label=fr'$\varepsilon_{{BB}}$ (target {lvl})')
+            ax.plot(BB[:, 0], to_frame(cfg, (BB[0, 3] - BB[:, 3]) / BB[0, 3]), '--', color=col, lw=1.5, alpha=0.7,
+                    label=fr'${eps_tex(cfg, "bb")}$ (target {lvl})')
         PS = load2c(cfg.path('strain_piston', lvl), 4)
         if PS is not None:
-            ax.plot(PS[:, 0], PS[:, 3], '-', color=col, lw=3.2, alpha=0.30,
-                    label=r'$\varepsilon_\mathrm{piston}$ (diag)')
+            ax.plot(PS[:, 0], to_frame(cfg, PS[:, 3]), '-', color=col, lw=3.2, alpha=0.30,
+                    label=fr'${eps_tex(cfg, "plates")}$ (diag)')
         ax.axvspan(L['halt_ts'], st[-1], color=col, alpha=0.06)
-        ax.axhline(L['eps'], color=col, ls=':', lw=1.0, alpha=0.6)
+        ax.axhline(to_frame(cfg, L['eps']), color=col, ls=':', lw=1.0, alpha=0.6)
         ax.annotate(f'plateau: Rg {sig(L.get("eps_rg", np.nan))}  BB {sig(L.get("eps_bb", np.nan))}',
                     (st[-1], eps_rg[-1]), textcoords='offset points', xytext=(-6, 9), ha='right',
                     va='bottom', fontsize=10, color=col,
                     bbox=dict(boxstyle='round,pad=0.25', fc='white', ec='none', alpha=0.8))
     ax.set_xlabel('time step')
-    ax.set_ylabel(r'compression strain  $\varepsilon=(L_0-L)/L_0$')
+    ax.set_ylabel(STRAIN_YLABEL[strain_frame(cfg)])
     ax.set_title(('(a) compression: ramp + hold\n' if has_U else 'Strain diagnostic: ')
-                 + 'solid $\\varepsilon_{Rg}$, dashed $\\varepsilon_{BB}$,'
+                 + f'solid ${eps_tex(cfg, "rg")}$, dashed ${eps_tex(cfg, "bb")}$,'
                  + ('' if has_U else '\n') + ' dotted = applied target, shaded = plateau window', fontsize=15)
     ax.grid(alpha=0.3)
     smart_legend(ax, fontsize=10)
@@ -4783,10 +4917,13 @@ def fig_M(cfg, R, L):
     rec = load_M_record(cfg)
     # 2026-11-17: only a sweep of THIS network (diamond | rot45 | random) is drawn
     same_net = bool(rec) and network_kind(rec.get('sim_name', '')) == network_kind(cfg.DATANAME)
-    has_rec = same_net and rec.get('M_STRAIN') == cfg.M_STRAIN and np.isfinite(rec.get('M_small_net', np.nan))
+    same_frame = bool(rec) and record_frame(rec) == strain_frame(cfg)
+    has_rec = same_net and same_frame and rec.get('M_STRAIN') == cfg.M_STRAIN and np.isfinite(rec.get('M_small_net', np.nan))
     if rec and not same_net:
         print(f"  (sweep record {rec.get('run_id')} not drawn: it is a {network_kind(rec.get('sim_name', ''))} network, this run a "
               f"{network_kind(cfg.DATANAME)} one -- no sweep of this network yet)")
+    elif rec and not same_frame:
+        print(f"  (sweep record {rec.get('run_id')} not drawn: it holds {record_frame(rec)} strains, STRAIN_FRAME = {strain_frame(cfg)!r})")
     elif rec and not has_rec:
         print(f"  (sweep record {rec.get('run_id')} not drawn: its strain definition {rec.get('M_STRAIN')!r} differs from M_STRAIN = {cfg.M_STRAIN!r})")
 
@@ -4794,7 +4931,7 @@ def fig_M(cfg, R, L):
         if not has_rec:
             return
         ax.plot([1.9], [rec['M_small_net']], 'o', color=WONG['green'], ms=ms, zorder=5,
-                label=f"sweep slope, network: $M = {sig(rec['M_small_net'])}$\n(first {rec['n_fit']} levels of {rec['run_id']}, $\\varepsilon_{{\\rm {rec['M_STRAIN']}}}$)")
+                label=f"sweep slope, network: $M = {sig(rec['M_small_net'])}$\n(first {rec['n_fit']} levels of {rec['run_id']}, ${eps_tex(cfg, rec['M_STRAIN'])}$)")
         if np.isfinite(rec.get('M_small_pist', np.nan)):
             ax.plot([2.1], [rec['M_small_pist']], 's', color=WONG['green'], ms=ms, zorder=5, label=f"sweep slope, piston: $M = {sig(rec['M_small_pist'])}$")
         ax.axhline(rec['M_small_net'], color=WONG['green'], ls='--', lw=1.2, alpha=0.5)
@@ -4810,7 +4947,7 @@ def fig_M(cfg, R, L):
     axA.axhline(L['M_net'], color=WONG['blue'], ls='--', lw=1.2, alpha=0.5)
     if sub:
         _pt(axA, 0.15, 'M_net_abs', 'o', WONG['blue'], 10,
-            f"absolute $\\sigma'_{{zz}}/\\varepsilon = {sig(L['M_net_abs'])}$\n(ref $\\sigma'_{{zz}} = {L['M_net_ref']:+.4f}$ subtracted)",
+            _den(cfg, f"absolute $\\sigma'_{{zz}}/\\varepsilon = {sig(L['M_net_abs'])}$\n(ref $\\sigma'_{{zz}} = {L['M_net_ref']:+.4f}$ subtracted)"),
             mfc='none', alpha=0.7, lw=1.5, cap=5)
     if has_p:
         _pt(axA, 1, 'M_pist', 's', WONG['vermillion'], 13,
@@ -4819,15 +4956,15 @@ def fig_M(cfg, R, L):
         axA.axhline(L['M_pist'], color=WONG['vermillion'], ls='--', lw=1.2, alpha=0.5)
         if sub and not pist_abs:
             _pt(axA, 1.15, 'M_pist_abs', 's', WONG['vermillion'], 10,
-                f"absolute $P/\\varepsilon = {sig(L['M_pist_abs'])}$\n(ref $P = {L['P_ref']:+.4f}$ subtracted)",
+                _den(cfg, f"absolute $P/\\varepsilon = {sig(L['M_pist_abs'])}$\n(ref $P = {L['P_ref']:+.4f}$ subtracted)"),
                 mfc='none', alpha=0.7, lw=1.5, cap=5)
     _rec(axA, 11, 11)
     xt, xl = [0, 1], None
     if sub:
-        pist_lab = (r'piston' + '\n' + r'$\Delta P/\varepsilon$' if not pist_abs else r'piston' + '\n' + r'$P/\varepsilon$ (no $P_{\rm ref}$)')
-        xl = [r'network' + '\n' + r"$\Delta\sigma'_{zz}/\varepsilon$", pist_lab]
+        pist_lab = (r'piston' + '\n' + _den(cfg, r'$\Delta P/\varepsilon$') if not pist_abs else r'piston' + '\n' + _den(cfg, r'$P/\varepsilon$ (no $P_{\rm ref}$)'))
+        xl = [r'network' + '\n' + _den(cfg, r"$\Delta\sigma'_{zz}/\varepsilon$"), pist_lab]
     else:
-        xl = [r'network' + '\n' + r"$\sigma'_{zz}/\varepsilon$", r'piston' + '\n' + r'$P/\varepsilon$']
+        xl = [r'network' + '\n' + _den(cfg, r"$\sigma'_{zz}/\varepsilon$"), r'piston' + '\n' + _den(cfg, r'$P/\varepsilon$')]
     if has_rec:
         xt, xl = [0, 1, 2], xl + ['sweep slope\n(small strain)']
     axA.set_xticks(xt)
@@ -4847,8 +4984,8 @@ def fig_M(cfg, R, L):
             f"piston  $M = {sig(L['M_pist'])}$\n{ci}% CI [{sig(L['M_pist_lo'])}, {sig(L['M_pist_hi'])}]")
         axB.axhline(L['M_pist'], color=WONG['vermillion'], ls='--', lw=1.2, alpha=0.5)
     _rec(axB, 12, 12)
-    xl = ([r'network' + '\n' + r"$\Delta\langle\sigma'_{zz}\rangle_{\rm int}/\varepsilon$", r'piston' + '\n' + r'$\Delta P/\varepsilon$'] if sub else
-          [r"network ($\langle\sigma'_{zz}\rangle_{\rm int}/\varepsilon$)", r'piston ($P/\varepsilon$)'])
+    xl = ([r'network' + '\n' + _den(cfg, r"$\Delta\langle\sigma'_{zz}\rangle_{\rm int}/\varepsilon$"), r'piston' + '\n' + _den(cfg, r'$\Delta P/\varepsilon$')] if sub else
+          [_den(cfg, r"network ($\langle\sigma'_{zz}\rangle_{\rm int}/\varepsilon$)"), _den(cfg, r'piston ($P/\varepsilon$)')])
     axB.set_xticks([0, 1, 2] if has_rec else [0, 1])
     axB.set_xticklabels(xl + (['sweep slope\n(small strain)'] if has_rec else []), fontsize=13)
     axB.set_ylabel(r'$M$  (LJ units)')
@@ -4902,10 +5039,10 @@ def fig_G(cfg, R, L):
         ax.plot([], [], ' ', label=f"$C' = 2G_y - G_x = {sig(Cp)}$\nZener ratio $C_{{44}}/C' = {sig(vals[0] / Cp) if Cp > 0 else 'n/a'}$")
     ax.set_xticks([0, 1])
     if rot:
-        ax.set_xticklabels([r"$C_{44}=(\sigma'_{zz}-\sigma'_{xx})/2\varepsilon$",
-                            r"$(C_{44}+C')/2=(\sigma'_{zz}-\sigma'_{yy})/2\varepsilon$"], fontsize=13)
+        ax.set_xticklabels([_den(cfg, r"$C_{44}=(\sigma'_{zz}-\sigma'_{xx})/2\varepsilon$"),
+                            _den(cfg, r"$(C_{44}+C')/2=(\sigma'_{zz}-\sigma'_{yy})/2\varepsilon$")], fontsize=13)
     else:
-        ax.set_xticklabels([r"$G_x=(\sigma'_{zz}-\sigma'_{xx})/2\varepsilon$", r"$G_y=(\sigma'_{zz}-\sigma'_{yy})/2\varepsilon$"],
+        ax.set_xticklabels([_den(cfg, r"$G_x=(\sigma'_{zz}-\sigma'_{xx})/2\varepsilon$"), _den(cfg, r"$G_y=(\sigma'_{zz}-\sigma'_{yy})/2\varepsilon$")],
                            fontsize=14)
     ax.set_ylabel(r'shear constant  (LJ units)' if rot else r'$G$  (LJ units)')
     ax.set_title((f"Shear constants from network-stress anisotropy (rot45 lattice, $C'=(C_{{11}}-C_{{12}})/2$)" if rot else
@@ -5527,9 +5664,9 @@ def fig_M_sweep(cfg, R, levels):
     hp = [L for L in levels if 'M_pist' in L]
     ep = np.array([L['eps_M'] for L in hp])
     n_abs = sum(L['M_pist_ref'] != 'measured' for L in hp)
-    net_lab = (r"network  $(\langle\sigma'_{zz}\rangle_\mathrm{int}-\sigma'_{zz,\rm ref})/\varepsilon$" if sub
-               else r"network  $\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$")
-    pist_lab = ((r'piston  $(P-P_{\rm ref})/\varepsilon$' if (sub and n_abs == 0) else r'piston  $P/\varepsilon$')
+    net_lab = (_den(cfg, r"network  $(\langle\sigma'_{zz}\rangle_\mathrm{int}-\sigma'_{zz,\rm ref})/\varepsilon$") if sub
+               else _den(cfg, r"network  $\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$"))
+    pist_lab = ((_den(cfg, r'piston  $(P-P_{\rm ref})/\varepsilon$') if (sub and n_abs == 0) else _den(cfg, r'piston  $P/\varepsilon$'))
                 + ('  (absolute: no $P_{\\rm ref}$ file)' if (sub and n_abs) else ''))
 
     def _ser(ax, e, key, Ls, marker, color, label, hollow=False, dx=0.0):
@@ -5541,12 +5678,12 @@ def fig_M_sweep(cfg, R, levels):
     # ---- (a) diagnostic ---------------------------------------------------------
     _ser(axA, eps, 'M_net', levels, 'o', WONG['blue'], net_lab)
     if sub:
-        _ser(axA, eps, 'M_net_abs', levels, 'o', WONG['blue'], r"network, absolute $\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$",
+        _ser(axA, eps, 'M_net_abs', levels, 'o', WONG['blue'], _den(cfg, r"network, absolute $\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$"),
              hollow=True, dx=0.003)
     if hp:
         _ser(axA, ep, 'M_pist', hp, 's', WONG['vermillion'], pist_lab)
         if sub and n_abs == 0:
-            _ser(axA, ep, 'M_pist_abs', hp, 's', WONG['vermillion'], r'piston, absolute $P/\varepsilon$', hollow=True, dx=-0.003)
+            _ser(axA, ep, 'M_pist_abs', hp, 's', WONG['vermillion'], _den(cfg, r'piston, absolute $P/\varepsilon$'), hollow=True, dx=-0.003)
     if sub:
         Rzz = R['stress']['zz']
         txt = f"$\\varepsilon=0$ readings subtracted:\n  $\\sigma'_{{zz,\\rm ref}} = {float(Rzz['net_interior']):+.4f}$"
@@ -5561,10 +5698,10 @@ def fig_M_sweep(cfg, R, levels):
 
     # ---- (b) presentation ----------------------------------------------------
     _ser(axB, eps, 'M_net', levels, 'o', WONG['blue'],
-         r"network  $\Delta\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$" if sub else net_lab)
+         _den(cfg, r"network  $\Delta\langle\sigma'_{zz}\rangle_\mathrm{int}/\varepsilon$") if sub else net_lab)
     if hp:
         _ser(axB, ep, 'M_pist', hp, 's', WONG['vermillion'],
-             (r'piston  $\Delta P/\varepsilon$' if (sub and n_abs == 0) else pist_lab))
+             (_den(cfg, r'piston  $\Delta P/\varepsilon$') if (sub and n_abs == 0) else pist_lab))
     axB.set_xlabel(eps_axis_label(levels))
     axB.set_ylabel(r'$M$  (LJ units)')
     axB.set_title('(b) longitudinal modulus per level, two independent estimates', fontsize=13)
@@ -5651,7 +5788,7 @@ def fig_G_sweep(cfg, R, levels):
         g = np.array([L['G'][comp]['G'] for L in Ls])
         ax.errorbar(e, g, yerr=[g - [L['G'][comp]['lo'] for L in Ls], [L['G'][comp]['hi'] for L in Ls] - g],
                     fmt=mk + '-', ms=10, lw=2, color=col, capsize=6,
-                    label=fr"${rname[comp]}$ from {comp}:  $(\sigma'_{{zz}}-\sigma'_{{{comp}}})/2\varepsilon$")
+                    label=_den(cfg, fr"${rname[comp]}$ from {comp}:  $(\sigma'_{{zz}}-\sigma'_{{{comp}}})/2\varepsilon$"))
     ax.set_xlabel(eps_axis_label(hg))
     ax.set_ylabel(r'shear constant  (LJ units)' if rot else r'$G$  (LJ units)')
     ax.set_title("Shear constants from network-stress anisotropy vs strain (rot45 lattice, $C'=(C_{11}-C_{12})/2$)" if rot else
@@ -5959,20 +6096,23 @@ def fig_disp_profile(cfg, R, L):
                 label=f"polymer $u_z$ per bin (filled = {len(D['inner'])} interior bins in the fit, hollow = trimmed {cfg.DISP_TRIM_BINS} per face)")
     zz = D['zc'][D['idx']]
     axA.plot(zz, D['slope'] * zz + D['icpt'], '-', lw=1.8, color=WONG['vermillion'],
-             label=(f"line fit:  $u_z = u_0 - \\varepsilon_{{\\rm disp}}\\,(Z - Z^P)$,  "
-                    f"$\\varepsilon_{{\\rm disp}} = {D['eps']:.4f}$ [{D['eps_lo']:.4f}, {D['eps_hi']:.4f}],  $R^2 = {D['R2']:.4f}$"))
+             label=((f"line fit:  $u_z = u_0 - \\varepsilon_{{\\rm disp}}\\,(Z - Z^P)$,  " if (D['coord'], D.get('frame', 'lagrangian')) == ('lagrangian', 'lagrangian')
+                     else f"line fit, slope $s = {D['slope']:+.4f}$ against the {'reference' if D['coord'] == 'lagrangian' else 'current'} position:  ")
+                    + f"${eps_tex(cfg, 'disp')} = {D['eps']:.4f}$ [{D['eps_lo']:.4f}, {D['eps_hi']:.4f}],  $R^2 = {D['R2']:.4f}$"))
     for zp, lab in ((D['z_P'], 'support plane (reference)'), (D['z_T'], 'load-piston plane (reference)')):
         axA.axvline(zp, color='0.4', ls='--', lw=1.0, label=lab)
     axA.axhline(0, color='k', lw=0.8, alpha=0.5)
     axA.set_ylabel(r'$u_z$  ($\sigma$)')
     ci = int(cfg.ci_level * 100)
-    txt = (f"$\\varepsilon_{{\\rm disp}}$ = {D['eps']:.4f}  ({ci}% CI half-width {max(D['eps_hi'] - D['eps'], 0):.4f}: "
+    e_app = float(to_frame(cfg, L['eps']))               # the applied level in the frame of the measured strains
+    travel = (L['eps'] - float(to_lagrangian(cfg, D['eps']))) * _ref_thickness(R)   # a length: reference-thickness strains
+    txt = (f"${eps_tex(cfg, 'disp')}$ = {D['eps']:.4f}  ({ci}% CI half-width {max(D['eps_hi'] - D['eps'], 0):.4f}: "
            f"LSQ {D['eps_half_lsq']:.4f}, frame-to-frame {D['eps_half_frames']:.4f})\n"
-           f"$\\varepsilon_{{Rg}}$ = {L.get('eps_rg', np.nan):.4f}      applied $\\varepsilon$ = {L['eps']:.4f}  "
-           f"(rigid travel counted by the applied strain: {L['eps'] - D['eps']:+.4f} = {(L['eps'] - D['eps']) * _ref_thickness(R):+.2f}$\\sigma$)\n"
-           f"with $\\varepsilon_{{\\rm {L['eps_M_src']}}}$ (M_STRAIN):  $M_{{\\rm pist}}$ = {L.get('M_pist', np.nan):.3f},  "
+           f"${eps_tex(cfg, 'rg')}$ = {L.get('eps_rg', np.nan):.4f}      applied ${eps_tex(cfg, 'applied')}$ = {e_app:.4f}  "
+           f"(rigid travel counted by the applied strain: {e_app - D['eps']:+.4f} = {travel:+.2f}$\\sigma$)\n"
+           f"with ${eps_tex(cfg, L['eps_M_src'])}$ (M_STRAIN):  $M_{{\\rm pist}}$ = {L.get('M_pist', np.nan):.3f},  "
            f"$M_{{\\rm net}}$ = {L['M_net']:.3f};  with the applied strain they would be "
-           f"{L.get('dP_pist', np.nan) / L['eps']:.3f}, {L['dsig_net'] / L['eps']:.3f}")
+           f"{L.get('dP_pist', np.nan) / e_app:.3f}, {L['dsig_net'] / e_app:.3f}")
     annotate_box(axA, txt, loc='upper right', fontsize=10.5)
     axA.set_title('(a) $u_z$ of the polymer in the plateau, relative to the $\\varepsilon=0$ reference', fontsize=13)
     axA.grid(alpha=0.3)
@@ -6005,7 +6145,7 @@ def fig_disp_profile_sweep(cfg, R, levels):
     for i, L in enumerate(hd):
         D = L['disp_prof']
         _disp_panel(axA, cfg, L, level_color(levels.index(L)),
-                    label=f"$\\varepsilon$ = {L['lvl']}:  $\\varepsilon_{{\\rm disp}}$ = {D['eps']:.4f}  ($R^2$ = {D['R2']:.4f})")
+                    label=f"$\\varepsilon$ = {L['lvl']}:  ${eps_tex(cfg, 'disp')}$ = {D['eps']:.4f}  ($R^2$ = {D['R2']:.4f})")
     D0 = hd[0]['disp_prof']
     for zp in (D0['z_P'], D0['z_T']):
         axA.axvline(zp, color='0.4', ls='--', lw=1.0)
@@ -6016,20 +6156,21 @@ def fig_disp_profile_sweep(cfg, R, levels):
     axA.grid(alpha=0.3)
     smart_legend(axA, fontsize=10)
     # ---- (b) strains ----
-    ea = np.array([L['eps'] for L in hd])
+    ea = np.array([float(to_frame(cfg, L['eps'])) for L in hd])      # the applied level as a strain of cfg.STRAIN_FRAME
     ed = np.array([L['disp_prof']['eps'] for L in hd])
     ed_err = [ed - [L['disp_prof']['eps_lo'] for L in hd], [L['disp_prof']['eps_hi'] for L in hd] - ed]
     er = np.array([L.get('eps_rg', np.nan) for L in hd])
     axB.plot([0, ea.max() * 1.05], [0, ea.max() * 1.05], ':', color='0.4', lw=1.2, label='1:1')
     axB.errorbar(ea, ed, yerr=ed_err, fmt='o-', ms=9, lw=2, color=WONG['blue'], capsize=5,
-                 label=r'$\varepsilon_{\rm disp}$ (profile slope)')
+                 label=fr'${eps_tex(cfg, "disp")}$ (profile slope)')
     if np.isfinite(er).any():
-        axB.plot(ea, er, 's--', ms=7, lw=1.5, color=WONG['vermillion'], mfc='none', label=r'$\varepsilon_{Rg}$ (strain_zz plateau)')
+        axB.plot(ea, er, 's--', ms=7, lw=1.5, color=WONG['vermillion'], mfc='none', label=fr'${eps_tex(cfg, "rg")}$ (strain_zz plateau)')
     off = ea - ed
-    axB.set_xlabel(r'applied strain  $\varepsilon$')
+    travel = (np.array([L['eps'] for L in hd]) - to_lagrangian(cfg, ed)) * _ref_thickness(R)   # lengths: reference-thickness strains
+    axB.set_xlabel(fr'applied strain  ${eps_tex(cfg, "applied")}$')
     axB.set_ylabel('measured network strain')
-    axB.set_title(f"(b) applied - $\\varepsilon_{{\\rm disp}}$ = {off.mean():+.4f} ± {off.std(ddof=1) if len(off) > 1 else 0:.4f}\n"
-                  f"(= {off.mean() * _ref_thickness(R):+.2f}$\\sigma$ of rigid travel, the same at every level)", fontsize=12)
+    axB.set_title(f"(b) applied - ${eps_tex(cfg, 'disp')}$ = {off.mean():+.4f} ± {off.std(ddof=1) if len(off) > 1 else 0:.4f}\n"
+                  f"(= {travel.mean():+.2f}$\\sigma$ of rigid travel, the same at every level)", fontsize=12)
     axB.grid(alpha=0.3)
     smart_legend(axB, fontsize=11)
     # ---- (c) M under each strain definition ----
@@ -6040,10 +6181,10 @@ def fig_disp_profile_sweep(cfg, R, levels):
         if not Ls:
             continue
         ds = np.array([L[key] for L in Ls])
-        for src, style, lab in (('applied', dict(mfc='none', ls=':', alpha=0.8, lw=1.3, ms=8), 'applied $\\varepsilon$'),
-                                ('rg', dict(mfc='none', ls='--', alpha=0.8, lw=1.3, ms=8, marker='x'), '$\\varepsilon_{Rg}$'),
-                                ('disp', dict(ls='-', lw=2.2, ms=10), '$\\varepsilon_{\\rm disp}$')):
-            e = np.array([{'applied': L['eps'], 'rg': L.get('eps_rg', np.nan), 'disp': L['disp_prof']['eps']}[src] for L in Ls])
+        for src, style, lab in (('applied', dict(mfc='none', ls=':', alpha=0.8, lw=1.3, ms=8), f'applied ${eps_tex(cfg, "applied")}$'),
+                                ('rg', dict(mfc='none', ls='--', alpha=0.8, lw=1.3, ms=8, marker='x'), f'${eps_tex(cfg, "rg")}$'),
+                                ('disp', dict(ls='-', lw=2.2, ms=10), f'${eps_tex(cfg, "disp")}$')):
+            e = np.array([{'applied': float(to_frame(cfg, L['eps'])), 'rg': L.get('eps_rg', np.nan), 'disp': L['disp_prof']['eps']}[src] for L in Ls])
             if not np.isfinite(e).any():
                 continue
             style = dict(style)
@@ -6157,7 +6298,7 @@ def save_M_record(cfg, R, levels, path=None):
     e = np.array([r['eps'] for r in rows[:n_fit]])
     slopes = {k: float(np.sum(e * np.array([r[k] for r in rows[:n_fit]])) / np.sum(e ** 2)) for k in ('dsig_net', 'dP_pist')}
     rec = dict(run_id=cfg.RUN_ID, sim_name=cfg.sim_name, saved=datetime.datetime.now().isoformat(timespec='minutes'),
-               M_STRAIN=cfg.M_STRAIN, M_SUBTRACT_REF=bool(cfg.M_SUBTRACT_REF), L0=_ref_thickness(R),
+               M_STRAIN=cfg.M_STRAIN, STRAIN_FRAME=strain_frame(cfg), M_SUBTRACT_REF=bool(cfg.M_SUBTRACT_REF), L0=_ref_thickness(R),
                z_support=float(R['z_support']), z_piston=float(R['z_piston']),
                M_small_net=slopes['dsig_net'], M_small_pist=slopes['dP_pist'], n_fit=n_fit, levels=rows)
     Fm = M_small_fit(cfg, levels)
@@ -6185,7 +6326,7 @@ def save_M_record(cfg, R, levels, path=None):
     for o in outs:
         o.parent.mkdir(parents=True, exist_ok=True)
         o.write_text(json.dumps(rec, indent=1, default=lambda x: None if (isinstance(x, float) and not np.isfinite(x)) else float(x)))
-    print(f"compression record saved ({len(rows)} levels, strain = eps_{cfg.M_STRAIN}, small-strain M net {slopes['dsig_net']:.3f} / "
+    print(f"compression record saved ({len(rows)} levels, strain = {eps_txt(cfg, cfg.M_STRAIN)} ({strain_frame(cfg)}), small-strain M net {slopes['dsig_net']:.3f} / "
           f"pist {slopes['dP_pist']:.3f}):\n  " + '\n  '.join(str(o) for o in outs))
     if 'Dc_unload' in rec and 'feed_thickness' in rec:
         try:
@@ -6213,9 +6354,12 @@ def load_M_record(cfg):
 
 
 def _record_curve(rec, key):
-    """eps(sigma') of the compression record (through the origin, linear beyond the last level)."""
+    """eps(sigma') of the compression record (through the origin, linear beyond the last level), as the
+    LAGRANGIAN strain -du/dZ whatever the record's frame: perm_vs_compression integrates it over the
+    reference (material) coordinate Z.  The record's own strains are converted at the levels, so a
+    record of either frame gives the same curve."""
     rows = [r for r in rec['levels'] if r.get(key) is not None and np.isfinite(r[key])]
-    sg = np.array([0.0] + [r[key] for r in rows]); ep = np.array([0.0] + [r['eps'] for r in rows])
+    sg = np.array([0.0] + [r[key] for r in rows]); ep = to_lagrangian(record_frame(rec), np.array([0.0] + [r['eps'] for r in rows]))
     o = np.argsort(sg); sg, ep = sg[o], ep[o]
 
     def f(x):
@@ -6321,6 +6465,10 @@ def perm_vs_compression(cfg, R, P, verbose=True):
                                                    * np.std(t['F_poly'][st], ddof=1) / np.sqrt(len(st)) / A) if len(st) > 1 else np.nan)
         except Exception as e:                                  # noqa: BLE001
             say(f'  support_force file present but unreadable: {e}')
+    if rec is not None and not check_record_frame(cfg, rec, 'compression record', say):
+        out['rec'] = None
+        out['verdict'] = f'COMPRESSION RECORD IN THE OTHER STRAIN FRAME ({record_frame(rec)}): not compared'
+        return out
     if rec is None:
         out['verdict'] = 'NO COMPRESSION RECORD'
         say('CHECK vs compression: NO RECORD -- run the compression sweep notebook (it saves flow_data_local/raw_data/uniaxial_compression/'
@@ -6353,13 +6501,13 @@ def perm_vs_compression(cfg, R, P, verbose=True):
     tol = float(cfg.PERM_M_TOL)
     out['ok'] = bool(np.isfinite(r) and abs(r - 1) <= tol)
     out['verdict'] = ('CONSISTENT' if out['ok'] else 'DISCREPANCY') + f': deformation {r:.3f} x the compression prediction ({out["ratio_src"]}; tolerance {tol:.0%})'
-    say(f"CHECK vs compression ({rec['run_id']}, saved {rec['saved']}, strain eps_{rec['M_STRAIN']}):  {out['verdict']}\n"
+    say(f"CHECK vs compression ({rec['run_id']}, saved {rec['saved']}, strain {eps_txt(record_frame(rec), rec['M_STRAIN'])}, {record_frame(rec)}):  {out['verdict']}\n"
         f"  measured |u_F| (rigid drop excluded): parabola {abs(out['uF_prof']):.2f} sigma, Lagrangian {abs(out['uF_lag']):.2f} sigma"
         + (f" (span {out['Z_bot']:.0f}-{out['Z_top']:.0f}, contact layer u = {out['u_contact']:+.2f} sigma)" if np.isfinite(out['uF_lag']) else '')
         + f";  predicted from the compression curve for dP = {Mp['dP']:.4f}: {abs(uF_pred):.2f} sigma (span-matched {abs(out['uF_pred_span']):.2f})\n"
         f"  M: permeation {Mp[Mp['primary']]['M']:.3f} ({Mp['primary']}, L = {Mp['L_src']}; L_0 basis {Mp[Mp['primary']].get('M_L0', np.nan):.3f})"
         f"  vs compression small-strain {rec['M_small_net']:.3f} (net) / {rec['M_small_pist']:.3f} (pist), "
-        f"effective at this load {preds['network']['M_eff']:.3f} / {preds['piston']['M_eff']:.3f}"
+        f"effective at this load, dP L_0/(2|u_F|) on the reference thickness, {preds['network']['M_eff']:.3f} / {preds['piston']['M_eff']:.3f}"
         + (f"\n  network load at the support (polymer-support pair force / A): {out['F_supp']['P_poly']:.4f} vs dP_ext {Mp['dP']:.4f}"
            f"  (solvent-support {out['F_supp']['P_solv']:.4f}, should be 0: transparent plate)" if out['F_supp'] else
            '\n  (no support_force file: deck output since 2026-10-03 -- the network load at the support is not checked)'))
@@ -6476,7 +6624,9 @@ def print_summary(cfg, levels):
         kp = f"{L['kappa']['pist']['k']:.3e}" if L.get('kappa', {}).get('pist') else 'n/a'
         print(f"{L['eps']:6.3f} {em:>9s} {ci_(L['M_net'], L['M_net_lo'], L['M_net_hi']):>18s} {mp:>18s} {gx:>18s} {gy:>18s} | "
               f"{dup:>20s} | {kn:>11s} {kp:>11s} {ds_s:>10s}")
-    print('  eps_M = the strain M, G and kappa divide by (M_STRAIN): d = steady displacement-profile slope, r = Rg, a = applied')
+    print('  eps_M = the strain M, G and kappa divide by (M_STRAIN): d = steady displacement-profile slope, r = Rg, a = applied;  '
+          + (f"STRAIN_FRAME = 'eulerian': eps_M = -eps_zz = 1/J - 1 (current position)" if strain_frame(cfg) == 'eulerian'
+             else "STRAIN_FRAME = 'lagrangian': eps_M = 1 - J (reference position)"))
     print('  UNLOAD = the free re-swelling after the hold (files _u<lvl>): D_c_prof = the profile fit, tau_1 = L^2/(pi^2 D_c); '
           '(the only unload D_c: the thickness-trace fits were removed 2026-11-21).')
     print('  intervals: network M and G = t-interval over the plateau time blocks, piston M = run average with its statistical inefficiency, each with the reference and '
@@ -6844,28 +6994,28 @@ def _strain_cycle_axis(ax, cfg, R, L, ev, labels=True):
     S = load2c(cfg.path('strain_zz', lvl), 3)
     if S is not None:
         has = U is not None and 'strain_eps' in U
-        ax.plot(tau(cat(S[:, 0], U['strain_ts'] if has else None)), cat((S[:, 1] - S[:, 2]) / S[:, 1], U['strain_eps'] if has else None),
-                '-', color=WONG['blue'], lw=2.4, label=r'$\varepsilon_{Rg}$: network, $R_g$ thickness')
+        ax.plot(tau(cat(S[:, 0], U['strain_ts'] if has else None)), cat(to_frame(cfg, (S[:, 1] - S[:, 2]) / S[:, 1]), U['strain_eps'] if has else None),
+                '-', color=WONG['blue'], lw=2.4, label=fr'${eps_tex(cfg, "rg")}$: network, $R_g$ thickness')
     BB = load2c(cfg.path('gel_dimensions_bb', lvl), 4)
     if BB is not None and BB[0, 3] != 0:
         has = U is not None and 'bb_eps' in U
-        ax.plot(tau(cat(BB[:, 0], U['bb_ts'] if has else None)), cat((BB[0, 3] - BB[:, 3]) / BB[0, 3], U['bb_eps'] if has else None),
-                '--', color=WONG['vermillion'], lw=1.5, alpha=0.85, label=r'$\varepsilon_{BB}$: network, outermost beads')
+        ax.plot(tau(cat(BB[:, 0], U['bb_ts'] if has else None)), cat(to_frame(cfg, (BB[0, 3] - BB[:, 3]) / BB[0, 3]), U['bb_eps'] if has else None),
+                '--', color=WONG['vermillion'], lw=1.5, alpha=0.85, label=fr'${eps_tex(cfg, "bb")}$: network, outermost beads')
     PS = ev['PS']
     if PS is not None:
         has = U is not None and 'pist_eps' in U
-        ax.plot(tau(cat(PS[:, 0], U['pist_ts'] if has else None)), cat(PS[:, 3], U['pist_eps'] if has else None),
-                '-', color='0.35', lw=3.2, alpha=0.35, label=r'$\varepsilon_\mathrm{plates}$: plate gap')
+        ax.plot(tau(cat(PS[:, 0], U['pist_ts'] if has else None)), cat(to_frame(cfg, PS[:, 3]), U['pist_eps'] if has else None),
+                '-', color='0.35', lw=3.2, alpha=0.35, label=fr'${eps_tex(cfg, "plates")}$: plate gap')
     if S is not None and getattr(cfg, 'L_RG_FREE', None) and S[0, 1]:
-        e_free = (S[0, 1] - float(cfg.L_RG_FREE)) / S[0, 1]
-        ax.axhline(e_free, color=WONG['blue'], ls=':', lw=1.6, label=rf'free gel before the plates seat ($\varepsilon_{{Rg}}={e_free:+.3f}$)')
-    ax.axhline(L['eps'], color='0.3', ls=':', lw=1.0)
+        e_free = to_frame(cfg, (S[0, 1] - float(cfg.L_RG_FREE)) / S[0, 1])
+        ax.axhline(e_free, color=WONG['blue'], ls=':', lw=1.6, label=rf'free gel before the plates seat (${eps_tex(cfg, "rg")}={e_free:+.3f}$)')
+    ax.axhline(to_frame(cfg, L['eps']), color='0.3', ls=':', lw=1.0)
     ax.axhline(0.0, color='0.3', ls=':', lw=1.0)
     rg_bb = lambda D: [(f'BB {sig(D.get("eps_bb", np.nan))}', WONG['vermillion']), (f'$R_g$ {sig(D.get("eps_rg", np.nan))}', WONG['blue'])]
-    _colored_note(ax, (tau(ev['t_hold1']), L.get('eps_rg', L['eps'])), rg_bb(L) + [('end of hold:', 'k')], (-8, -20))
+    _colored_note(ax, (tau(ev['t_hold1']), L.get('eps_rg', to_frame(cfg, L['eps']))), rg_bb(L) + [('end of hold:', 'k')], (-8, -20))
     if U is not None and np.isfinite(U.get('eps_rg', np.nan)):
         _colored_note(ax, (tau(ev['t_end']), U['eps_rg']), rg_bb(U) + [('end of unload:', 'k')], (-6, 11))
-    ax.set_ylabel(r'strain  $\varepsilon=(L_0-L)/L_0$', fontsize=16)
+    ax.set_ylabel(STRAIN_YLABEL[strain_frame(cfg)].replace('compression strain', 'strain'), fontsize=16)
     ax.tick_params(labelsize=14)
     ax.grid(alpha=0.3)
     ax.margins(x=0.01)

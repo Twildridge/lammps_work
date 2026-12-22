@@ -28,8 +28,12 @@ the compression notebooks estimate M:
     to it and K_STRAIN selects the denominator -- 'disp' (default since 2026-10-05, as
     M_STRAIN in the compression notebooks): the interior slope of the steady CUMULATIVE
     displacement profile u_a(a) of each axis (disp_*_polymer_cum, written by decks since
-    2026-10-05; eps_a = -s/(1-s), eps_vol = 1 - prod(1 - eps_a)), falling back to 'rg' then
-    'plate' when the files are missing.  The plates load the network through its sparse
+    2026-10-05), falling back to 'rg' then 'plate' when the files are missing.  cfg.STRAIN_FRAME
+    (2026-12-21, see lib/uniaxial.py) sets the frame of every strain here: 'eulerian' (default)
+    eps_a = -s, the slope against the CURRENT position, and the volume strain 1/J - 1 =
+    prod(1 - s_a) - 1 (plates, Rg, BB: V0/V - 1); 'lagrangian' eps_a = -s/(1-s) and 1 - J =
+    1 - prod(1 - eps_a) (1 - V/V0), the numbers computed before that date.  K(eulerian) =
+    K(lagrangian) x J at every level.  The plates load the network through its sparse
     outer shell, so the network strain falls short of the plate strain (~0.02 per axis in
     the compression runs): K_network is printed for both and the gap is that shortfall;
   * unrelaxed-hold systematic (RELAX_SYS), isotropy of the network stress (the deviator must
@@ -77,6 +81,8 @@ Layout of this file
    12. volume fractions              add_volume_fractions (column Voronoi + calibration), fig_volfrac_evolution
 """
 from __future__ import annotations
+
+import re
 
 import sys
 from contextlib import contextmanager
@@ -185,6 +191,7 @@ class Config(uni.Config):
     def __post_init__(self):
         assert self.COMP_LEVELS, 'COMP_LEVELS is empty -- list at least one level, e.g. ["0.10"]'
         assert self.K_STRAIN in ('disp', 'plate', 'rg', 'bb', 'nominal'), "K_STRAIN must be 'disp', 'plate', 'rg', 'bb' or 'nominal'"
+        assert self.STRAIN_FRAME in uni.STRAIN_FRAMES, f"STRAIN_FRAME must be one of {uni.STRAIN_FRAMES}"
         assert self.PLATE_AREA in ('gap', 'bb'), "PLATE_AREA must be 'gap' or 'bb'"
         self.AXES = tuple(a for a in self.AXES if a in AXI)
         assert self.AXES, "AXES must name at least one of 'x', 'y', 'z'"
@@ -498,11 +505,25 @@ def load_reference(cfg, verbose=True):
 # ===========================================================================
 #  4. ONE STRAIN LEVEL
 # ===========================================================================
+VOL_TXT = {'lagrangian': 'eps_vol = 1 - J', 'eulerian': '1/J - 1'}
+VOL_TEX = {'lagrangian': r'\varepsilon_{vol}', 'eulerian': r'1/J-1'}
+
+
+def _vf(cfg, s):
+    """A label written with the Lagrangian volume strain '\\varepsilon_{vol}' (and the denominators '/\\varepsilon_{vol}',
+    '/\\varepsilon') in cfg.STRAIN_FRAME: unchanged for 'lagrangian'; '1/J-1' and '/(1/J-1)' for 'eulerian'."""
+    if uni.strain_frame(cfg) == 'lagrangian':
+        return s
+    s = re.sub(r'/\\varepsilon(_\{vol\})?(?![_A-Za-z])', lambda m: '/(1/J-1)', s)
+    return re.sub(r'\\varepsilon_\{vol\}', lambda m: '1/J-1', s)
+
+
 def fit_disp_profile(cfg, L, axis, lvl):
     """Steady CUMULATIVE displacement profile u_a(a) along `axis` for one level (disp_*_polymer_cum:
     displace/atom never reset after the eps_vol = 0 reference; plateau-window, count-weighted mean) and
     the line through its interior: slope s = du_a/da in the CURRENT (Eulerian) bins, so the network's
-    linear strain along a is eps_a = -s/(1-s) -- the per-axis counterpart of uniaxial.fit_disp_profile.
+    compression-positive strain along a is eps_a = -s for cfg.STRAIN_FRAME 'eulerian' and -s/(1-s) for
+    'lagrangian' -- the per-axis counterpart of uniaxial.fit_disp_profile.
     Fitted bins: populated, between the held plate planes, DISP_TRIM_BINS dropped at each end.  CI
     half-width = max(least-squares, frame-to-frame t-interval).  None without the file."""
     f = cfg.path(cfg.pname('disp_cum', axis), lvl)
@@ -541,9 +562,12 @@ def fit_disp_profile(cfg, L, axis, lvl):
         pf = np.array([np.polyfit(a[inner], row[inner], 1)[0] for row in u])
         half_frames = float(stats.t.ppf(0.5 + cfg.ci_level / 2, len(pf) - 1) * pf.std(ddof=1) / np.sqrt(len(pf)))
     half_s = max(half_lsq, half_frames)
-    eps = -slope / (1.0 - slope)                      # Eulerian slope -> compressive linear strain of the network
-    deps = half_s / (1.0 - slope) ** 2
-    return dict(a=a, u=um, idx=idx, inner=inner, slope=slope, icpt=icpt, resid=resid, R2=R2, eps=float(eps),
+    if uni.strain_frame(cfg) == 'eulerian':           # the slope against the current position IS the strain (2026-12-21)
+        eps, deps = -slope, half_s
+    else:                                             # Eulerian slope -> the reference-position (Lagrangian) strain
+        eps = -slope / (1.0 - slope)
+        deps = half_s / (1.0 - slope) ** 2
+    return dict(a=a, u=um, idx=idx, inner=inner, slope=slope, icpt=icpt, resid=resid, R2=R2, eps=float(eps), frame=uni.strain_frame(cfg),
                 eps_lo=float(eps - deps), eps_hi=float(eps + deps), half=float(deps), n_frames=int(pl.sum()), ts=ts[pl])
 
 
@@ -576,27 +600,37 @@ def load_level(cfg, R, lvl, verbose=True):
     L['gap'] = {a: L['plane'][a + 'hi'] - L['plane'][a + 'lo'] for a in 'xyz'}
     L['closure'] = {a: R['gap'][a] - L['gap'][a] for a in 'xyz'}
     L['eps_lin'] = {a: L['closure'][a] / R['L0'][a] for a in 'xyz'}
-    eps_plate_geo = 1.0 - float(np.prod([1.0 - L['eps_lin'][a] for a in 'xyz']))
+    # every volume strain below is in cfg.STRAIN_FRAME (2026-12-21): tf turns the reference-volume strain 1 - V/V0
+    # the deck and the geometry give into V0/V - 1 = 1/J - 1 for 'eulerian' and leaves it for 'lagrangian'.
+    # L['eps_lin'] (closure / L0) and L['eps_nominal'] (the level tag) stay as they are: a length ratio and a label.
+    L['strain_frame'] = frame = uni.strain_frame(cfg)
+    tf = lambda e: uni.to_frame(cfg, e)                               # noqa: E731
+    eps_plate_geo = float(tf(1.0 - float(np.prod([1.0 - L['eps_lin'][a] for a in 'xyz']))))
     S = read_table(cfg.path('strain_vol', lvl))
     L['strain_tab'] = S
-    L['strain'] = dict(nominal=float(lvl), plate=eps_plate_geo, plate_geo=eps_plate_geo)
+    L['strain'] = dict(nominal=float(tf(float(lvl))), plate=eps_plate_geo, plate_geo=eps_plate_geo)
     if S:
         pl = S['step'] >= L['halt_ts']
         pl = pl if pl.any() else np.ones(len(S['step']), bool)
-        L['strain']['plate'] = float(np.mean(S['eps_vol_plate'][pl]))     # the deck's own reading (its L0)
+        L['strain']['plate'] = float(np.mean(tf(S['eps_vol_plate'][pl])))     # the deck's own reading (its L0)
         for key, V0 in (('bb', R['V0_bb']), ('rg', R['V0_rg'])):
             if np.isfinite(V0) and f'V_{key}' in S:
-                v = 1.0 - S[f'V_{key}'][pl] / V0
+                v = tf(1.0 - S[f'V_{key}'][pl] / V0)
                 L['strain'][key] = float(np.mean(v))
                 L['strain'][key + '_sd'] = float(np.std(v))
     # network strain from the steady cumulative displacement profiles (decks since 2026-10-05), all three axes
     L['disp_fit'] = {a: fit_disp_profile(cfg, L, a, lvl) for a in 'xyz'}
     if all(L['disp_fit'][a] is not None for a in 'xyz'):
         L['eps_lin_disp'] = {a: L['disp_fit'][a]['eps'] for a in 'xyz'}
-        L['strain']['disp'] = 1.0 - float(np.prod([1.0 - L['eps_lin_disp'][a] for a in 'xyz']))
         # CI of the product from the three independent slope CIs (first order)
-        L['strain']['disp_half'] = float((1.0 - L['strain']['disp']) * np.sqrt(sum(
-            (L['disp_fit'][a]['half'] / (1.0 - L['eps_lin_disp'][a])) ** 2 for a in 'xyz')))
+        if frame == 'eulerian':                           # eps_a = -s_a:  1/J - 1 = prod(1 - s_a) - 1 = prod(1 + eps_a) - 1
+            L['strain']['disp'] = float(np.prod([1.0 + L['eps_lin_disp'][a] for a in 'xyz'])) - 1.0
+            L['strain']['disp_half'] = float((1.0 + L['strain']['disp']) * np.sqrt(sum(
+                (L['disp_fit'][a]['half'] / (1.0 + L['eps_lin_disp'][a])) ** 2 for a in 'xyz')))
+        else:                                             # eps_a = 1 - J_a:  1 - J = 1 - prod(1 - eps_a)
+            L['strain']['disp'] = 1.0 - float(np.prod([1.0 - L['eps_lin_disp'][a] for a in 'xyz']))
+            L['strain']['disp_half'] = float((1.0 - L['strain']['disp']) * np.sqrt(sum(
+                (L['disp_fit'][a]['half'] / (1.0 - L['eps_lin_disp'][a])) ** 2 for a in 'xyz')))
     # K denominator: the requested strain, falling back disp -> rg -> plate only when a source is MISSING (no files).
     # A measured strain of zero or below is kept as the level's strain: the level is the toe of the curve (2026-10-25:
     # the first bb-seated level, whose 0.58 sigma plate closure only folded the loose shell, read disp -0.003 and
@@ -618,13 +652,14 @@ def load_level(cfg, R, lvl, verbose=True):
             f"(EPS_MIN {cfg.EPS_MIN}): the plates only closed on the loose shell.  K is undefined (nan) here; the level is left "
             'out of the K figures and the stress-strain K fit and drawn at its measured strain elsewhere')
     say(f"  plates (held): " + '   '.join(f'{a}: gap {L["gap"][a]:.3f} (closed {L["closure"][a]:.3f} = {L["eps_lin"][a]:.4f} L0)' for a in 'xyz'))
-    say(f"  eps_vol: target {float(lvl):.4f} | plates {L['strain']['plate']:.5f} (K denominator: {L['eps_src']} = {L['eps']:.5f}) | "
+    say(f"  {VOL_TXT[frame]} ({frame}): target {L['strain']['nominal']:.4f}" + (f" (level tag {float(lvl):.4f} = 1 - V/V0)" if frame == 'eulerian' else '')
+        + f" | plates {L['strain']['plate']:.5f} (K denominator: {L['eps_src']} = {L['eps']:.5f}, J = {uni.strain_J(frame, L['eps']):.4f}) | "
         f"network Rg {L['strain'].get('rg', np.nan):.4f} ± {L['strain'].get('rg_sd', np.nan):.4f}   "
         f"BB {L['strain'].get('bb', np.nan):.4f} ± {L['strain'].get('bb_sd', np.nan):.4f}"
         + (f"   disp-profile {L['strain']['disp']:.4f} ± {L['strain']['disp_half']:.4f} (per axis "
            + ' '.join(f"{a} {L['eps_lin_disp'][a]:.4f}" for a in 'xyz') + ')' if 'disp' in L['strain'] else ''))
-    if abs(L['strain']['plate'] - float(lvl)) > 0.02 * float(lvl):
-        say(f"  NOTE: the plate strain differs from the target by {L['strain']['plate'] / float(lvl) - 1:+.1%} "
+    if abs(L['strain']['plate'] - L['strain']['nominal']) > 0.02 * L['strain']['nominal']:
+        say(f"  NOTE: the plate strain differs from the target by {L['strain']['plate'] / L['strain']['nominal'] - 1:+.1%} "
             '(drive stopped early / overshot): the measured value is used')
 
     # ---- wet pistons -------------------------------------------------------------
@@ -1103,16 +1138,19 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
         any_ = True
         col = level_color(i) if len(levels) > 1 else WONG['blue']
         st = S['step']
-        ax.plot(st, S['eps_vol_plate'], '-', color=col, lw=3.2, alpha=0.30, label=fr'plates (target {L["lvl"]})')
+        eul = uni.strain_frame(cfg) == 'eulerian'
+        tf = lambda e: uni.to_frame(cfg, e)                               # noqa: E731   series in cfg.STRAIN_FRAME
+        ax.plot(st, tf(S['eps_vol_plate']), '-', color=col, lw=3.2, alpha=0.30, label=fr'plates (target {L["lvl"]})')
         if np.isfinite(R['V0_rg']):
-            ax.plot(st, 1.0 - S['V_rg'] / R['V0_rg'], '-', color=col, lw=2.2, label=r'network $1-V_{Rg}/V_{Rg,0}$')
+            ax.plot(st, tf(1.0 - S['V_rg'] / R['V0_rg']), '-', color=col, lw=2.2,
+                    label=r'network $V_{Rg,0}/V_{Rg}-1$' if eul else r'network $1-V_{Rg}/V_{Rg,0}$')
         if np.isfinite(R['V0_bb']):
-            ax.plot(st, rolling_mean(1.0 - S['V_bb'] / R['V0_bb'], cfg.roll_win), '--', color=col, lw=1.5, alpha=0.7,
-                    label=r'network $1-V_{BB}/V_{BB,0}$ (rolling mean)')
+            ax.plot(st, rolling_mean(tf(1.0 - S['V_bb'] / R['V0_bb']), cfg.roll_win), '--', color=col, lw=1.5, alpha=0.7,
+                    label=(r'network $V_{BB,0}/V_{BB}-1$' if eul else r'network $1-V_{BB}/V_{BB,0}$') + ' (rolling mean)')
         ax.axvspan(L['halt_ts'], st[-1], color=col, alpha=0.06)
-        ax.axhline(L['eps_nominal'], color=col, ls=':', lw=1.0, alpha=0.6)
+        ax.axhline(tf(L['eps_nominal']), color=col, ls=':', lw=1.0, alpha=0.6)
         ax.annotate(f"plateau: plates {sig(L['strain']['plate'])}  Rg {sig(L['strain'].get('rg', np.nan))}  "
-                    f"BB {sig(L['strain'].get('bb', np.nan))}", (st[-1], S['eps_vol_plate'][-1]),
+                    f"BB {sig(L['strain'].get('bb', np.nan))}", (st[-1], tf(S['eps_vol_plate'][-1])),
                     textcoords='offset points', xytext=(-6, 9), ha='right', va='bottom', fontsize=10, color=col,
                     bbox=dict(boxstyle='round,pad=0.25', fc='white', ec='none', alpha=0.8))
         U = L.get('U')
@@ -1120,9 +1158,9 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
             Su = U['strain_tab']
             su = Su['step']                                            # no plate strain here: the open plates no longer touch the gel
             if np.isfinite(R['V0_rg']):
-                ax.plot(su, 1.0 - Su['V_rg'] / R['V0_rg'], '-', color=col, lw=1.6, alpha=0.8)
+                ax.plot(su, tf(1.0 - Su['V_rg'] / R['V0_rg']), '-', color=col, lw=1.6, alpha=0.8)
             if np.isfinite(R['V0_bb']):
-                ax.plot(su, rolling_mean(1.0 - Su['V_bb'] / R['V0_bb'], cfg.roll_win), '--', color=col, lw=1.2, alpha=0.5)
+                ax.plot(su, rolling_mean(tf(1.0 - Su['V_bb'] / R['V0_bb']), cfg.roll_win), '--', color=col, lw=1.2, alpha=0.5)
             ax.axvspan(U['halt_ts'], su[-1], color=col, alpha=0.04)
             ax.axvline(U['t_free'], color=col, ls='-.', lw=0.9, alpha=0.6)
             ax.annotate('unload' + (f"  ($D_m$ = {sig(L['Dm']['Dm'])})" if L.get('Dm') else ''), (U['t_free'], 0.0),
@@ -1132,7 +1170,7 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
         print('strain diagnostic skipped (no strain_vol files)')
         return None
     ax.set_xlabel('time step')
-    ax.set_ylabel(r'volumetric strain  $\varepsilon_{vol}=1-V/V_0$')
+    ax.set_ylabel(r'volumetric strain  $1/J-1=V_0/V-1$' if uni.strain_frame(cfg) == 'eulerian' else r'volumetric strain  $\varepsilon_{vol}=1-V/V_0$')
     ax.set_title('Strain diagnostic: bold = applied (plates), solid = network $V_{Rg}$, dashed = network $V_{BB}$,\n'
                  'dotted = target, shaded = plateau window' + (', dash-dot = plates open (unload)' if any(L.get('U') for L in levels) else ''),
                  fontsize=15)
@@ -1200,8 +1238,8 @@ def fig_K(cfg, R, L):
     fig, (axA, axB) = plt.subplots(1, 2, figsize=(15, 6), constrained_layout=True)
     ci = int(cfg.ci_level * 100)
     sub = bool(cfg.K_SUBTRACT_REF)
-    fig.suptitle('Bulk modulus' + (' (increment from $\\varepsilon_{vol}=0$)' if sub else '') + '   |   ' + cfg.RUN_ID
-                 + f"   |   $\\varepsilon_{{vol}} = {sig(L['eps'])}$ ({L.get('eps_src', cfg.K_STRAIN)})", fontsize=14, fontweight='bold')
+    fig.suptitle('Bulk modulus' + (_vf(cfg, ' (increment from $\\varepsilon_{vol}=0$)') if sub else '') + '   |   ' + cfg.RUN_ID
+                 + _vf(cfg, f"   |   $\\varepsilon_{{vol}} = {sig(L['eps'])}$ ({L.get('eps_src', cfg.K_STRAIN)})"), fontsize=14, fontweight='bold')
     axs = [a for a in cfg.AXES if a in L['ax']]
     has_p = 'K_pl' in L
     # ---- (a) diagnostic ---------------------------------------------------------
@@ -1212,7 +1250,7 @@ def fig_K(cfg, R, L):
     axA.axhline(L['K_net'], color='k', ls='--', lw=1.2, alpha=0.5)
     if sub:
         _pt(axA, 0.45, L, 'K_net_abs', 'o', 'k', 10,
-            f"absolute $\\mathit{{\\Pi}}/\\varepsilon = {sig(L['K_net_abs'])}$\n(ref $\\mathit{{\\Pi}} = {L['K_net_ref']:+.4f}$ subtracted)", hollow=True)
+            _vf(cfg, f"absolute $\\mathit{{\\Pi}}/\\varepsilon = {sig(L['K_net_abs'])}$\n(ref $\\mathit{{\\Pi}} = {L['K_net_ref']:+.4f}$ subtracted)"), hollow=True)
     if has_p:
         _pt(axA, 1.0, L, 'K_pl', 's', WONG['vermillion'], 13,
             f"plates  $K = {sig(L['K_pl'])}$\n{ci}% CI [{sig(L['K_pl_lo'])}, {sig(L['K_pl_hi'])}]"
@@ -1220,11 +1258,11 @@ def fig_K(cfg, R, L):
         axA.axhline(L['K_pl'], color=WONG['vermillion'], ls='--', lw=1.2, alpha=0.5)
         if sub and L['K_pl_ref'] == 'measured':
             _pt(axA, 1.15, L, 'K_pl_abs', 's', WONG['vermillion'], 10,
-                f"absolute $P/\\varepsilon = {sig(L['K_pl_abs'])}$\n(ref $P = {L['P_ref']:+.4f}$ subtracted)", hollow=True)
+                _vf(cfg, f"absolute $P/\\varepsilon = {sig(L['K_pl_abs'])}$\n(ref $P = {L['P_ref']:+.4f}$ subtracted)"), hollow=True)
     axA.set_xticks([0, 1])
-    axA.set_xticklabels([r'network' + '\n' + r"$(\langle\mathit{\Pi}\rangle_{\rm int}-\mathit{\Pi}_{\rm ref})/\varepsilon_{vol}$",
-                         r'plates' + '\n' + r'$(\bar P-\bar P_{\rm ref})/\varepsilon_{vol}$'] if sub else
-                        [r"network ($\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$)", r'plates ($\bar P/\varepsilon_{vol}$)'],
+    axA.set_xticklabels([r'network' + '\n' + _vf(cfg, r"$(\langle\mathit{\Pi}\rangle_{\rm int}-\mathit{\Pi}_{\rm ref})/\varepsilon_{vol}$"),
+                         r'plates' + '\n' + _vf(cfg, r'$(\bar P-\bar P_{\rm ref})/\varepsilon_{vol}$')] if sub else
+                        [_vf(cfg, r"network ($\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$)"), _vf(cfg, r'plates ($\bar P/\varepsilon_{vol}$)')],
                         fontsize=13)
     axA.set_ylabel(r'$K$  (LJ units)')
     axA.set_title('(a) per profile axis, and the absolute values (hollow)', fontsize=13)
@@ -1240,9 +1278,9 @@ def fig_K(cfg, R, L):
             f"plates  $K = {sig(L['K_pl'])}$\n{ci}% CI [{sig(L['K_pl_lo'])}, {sig(L['K_pl_hi'])}]")
         axB.axhline(L['K_pl'], color=WONG['vermillion'], ls='--', lw=1.2, alpha=0.5)
     axB.set_xticks([0, 1])
-    axB.set_xticklabels([r'network' + '\n' + r"$\Delta\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$",
-                         r'plates' + '\n' + r'$\Delta\bar P/\varepsilon_{vol}$'] if sub else
-                        [r"network ($\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$)", r'plates ($\bar P/\varepsilon_{vol}$)'],
+    axB.set_xticklabels([r'network' + '\n' + _vf(cfg, r"$\Delta\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$"),
+                         r'plates' + '\n' + _vf(cfg, r'$\Delta\bar P/\varepsilon_{vol}$')] if sub else
+                        [_vf(cfg, r"network ($\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$)"), _vf(cfg, r'plates ($\bar P/\varepsilon_{vol}$)')],
                         fontsize=16)
     axB.set_ylabel(r'$K$  (LJ units)')
     axB.set_title('(b) bulk modulus, two independent estimates', fontsize=13)
@@ -1260,7 +1298,7 @@ def fig_isotropy(cfg, R, L):
     symmetry, so there is no G in this measurement -- a deviator here is a loading defect."""
     axs = [a for a in cfg.AXES if a in L['ax']]
     fig, (axA, axB) = plt.subplots(1, 2, figsize=(16, 6), constrained_layout=True)
-    fig.suptitle(f"Isotropy of the response   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}} = {sig(L['eps'])}$", fontsize=14, fontweight='bold')
+    fig.suptitle(_vf(cfg, f"Isotropy of the response   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}} = {sig(L['eps'])}$"), fontsize=14, fontweight='bold')
     w = 0.8 / max(len(axs), 1)
     comps = ('xx', 'yy', 'zz')
     for k, a in enumerate(axs):
@@ -1330,7 +1368,7 @@ def fig_closure(cfg, R, L):
     ax.set_xticks([0, 1, 2])
     ax.set_xticklabels(['$K$', '$M$', '$G$'], fontsize=16)
     ax.set_ylabel('modulus  (LJ units)')
-    ax.set_title(f"Closure $M = K + \\frac{{4}}{{3}}G$   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}}={sig(L['eps'])}$"
+    ax.set_title(_vf(cfg, f"Closure $M = K + \\frac{{4}}{{3}}G$   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}}={sig(L['eps'])}$")
                  + (f"\n$\\kappa=D_m/K$ = {sig(L['kappa'])},   confined $D_c=(M/K)\\,D_m$ = {sig(L['Dc_from_Dm'])}" if 'Dc_from_Dm' in L else ''), fontsize=14)
     ax.set_xlim(-0.5, 2.7)
     ax.grid(axis='y', alpha=0.3)
@@ -1342,9 +1380,10 @@ def fig_closure(cfg, R, L):
 #  8. FIGURES -- SWEEP
 # ===========================================================================
 def level_handles(levels, ref=False):
-    h = [Line2D([0], [0], color=level_color(i), lw=3, label=fr'$\varepsilon_{{vol}}={L["eps"]:.3f}$') for i, L in enumerate(levels)]
+    vt = VOL_TEX[levels[0].get('strain_frame', 'lagrangian')] if levels else VOL_TEX['lagrangian']    # the levels' own frame
+    h = [Line2D([0], [0], color=level_color(i), lw=3, label=f'${vt}={L["eps"]:.3f}$') for i, L in enumerate(levels)]
     if ref:
-        h.insert(0, Line2D([0], [0], color='k', ls='--', lw=2, label=r'reference ($\varepsilon_{vol}=0$)'))
+        h.insert(0, Line2D([0], [0], color='k', ls='--', lw=2, label=f'reference (${vt}=0$)'))    # VOL_TEX
     return h
 
 
@@ -1400,7 +1439,7 @@ def fig_K_sweep(cfg, R, levels):
         return None
     fig, (axA, axB) = plt.subplots(1, 2, figsize=(16, 6), constrained_layout=True)
     sub = bool(cfg.K_SUBTRACT_REF)
-    fig.suptitle('Bulk modulus across the sweep' + (' (increment from $\\varepsilon_{vol}=0$)' if sub else '') + '   |   ' + cfg.sim_name,
+    fig.suptitle('Bulk modulus across the sweep' + (_vf(cfg, ' (increment from $\\varepsilon_{vol}=0$)') if sub else '') + '   |   ' + cfg.sim_name,
                  fontsize=13, fontweight='bold')
     eps = np.array([L['eps'] for L in levels])
     hp = [L for L in levels if 'K_pl' in L]
@@ -1413,23 +1452,23 @@ def fig_K_sweep(cfg, R, levels):
             axA.plot(e, v, 'o--', color=AX_COLOR[a], ms=6, lw=1.2, alpha=0.8, label=f'profile along {a}')
     _ser(axA, eps, levels, 'K_net', 'o', 'k', 'network (mean of the axes)')
     if sub:
-        _ser(axA, eps, levels, 'K_net_abs', 'o', 'k', r'network, absolute $\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$', hollow=True, dx=0.002)
+        _ser(axA, eps, levels, 'K_net_abs', 'o', 'k', _vf(cfg, r'network, absolute $\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$'), hollow=True, dx=0.002)
     if hp:
         _ser(axA, ep, hp, 'K_pl', 's', WONG['vermillion'], 'plates')
         if sub and all(L['K_pl_ref'] == 'measured' for L in hp):
-            _ser(axA, ep, hp, 'K_pl_abs', 's', WONG['vermillion'], r'plates, absolute $\bar P/\varepsilon_{vol}$', hollow=True, dx=-0.002)
+            _ser(axA, ep, hp, 'K_pl_abs', 's', WONG['vermillion'], _vf(cfg, r'plates, absolute $\bar P/\varepsilon_{vol}$'), hollow=True, dx=-0.002)
     if sub:
-        txt = f"$\\varepsilon_{{vol}}=0$ readings subtracted:\n  $\\mathit{{\\Pi}}_{{\\rm ref}} = {R['Pi_ref']:+.4f}$"
+        txt = _vf(cfg, f"$\\varepsilon_{{vol}}=0$ readings subtracted:\n  $\\mathit{{\\Pi}}_{{\\rm ref}} = {R['Pi_ref']:+.4f}$")
         if np.isfinite(R.get('P_ref', np.nan)):
             txt += f"\n  $\\bar P_{{\\rm ref}} = {R['P_ref']:+.4f}$"
         annotate_box(axA, txt, loc='lower right', fontsize=11)
     axA.set_title('(a) per profile axis, and the absolute values (hollow)', fontsize=13)
-    _ser(axB, eps, levels, 'K_net', 'o', WONG['blue'], r"network  $\Delta\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$")
+    _ser(axB, eps, levels, 'K_net', 'o', WONG['blue'], _vf(cfg, r"network  $\Delta\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$"))
     if hp:
-        _ser(axB, ep, hp, 'K_pl', 's', WONG['vermillion'], r'plates  $\Delta\bar P/\varepsilon_{vol}$')
+        _ser(axB, ep, hp, 'K_pl', 's', WONG['vermillion'], _vf(cfg, r'plates  $\Delta\bar P/\varepsilon_{vol}$'))
     axB.set_title('(b) bulk modulus per level, two independent estimates', fontsize=13)
     for ax in (axA, axB):
-        ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
+        ax.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
         ax.set_ylabel(r'$K$  (LJ units)')
         ax.grid(alpha=0.3)
     smart_legend(axA, fontsize=10)
@@ -1580,16 +1619,16 @@ def fig_stress_strain_sweep(cfg, R, levels):
                                   WONG['vermillion'], 's', 'plates $\\bar P$', pref,
                                   (float(R['P_ref_hi'] - R['P_ref_lo']) / 2 if np.isfinite(pref) else None),
                                   [L.get('eps_ok', True) for L in hp], 'pl')
-    ax.plot([], [], 'o', mfc='none', color='0.4', label=r'$\varepsilon_{vol}=0$ reading')
+    ax.plot([], [], 'o', mfc='none', color='0.4', label=_vf(cfg, r'$\varepsilon_{vol}=0$ reading'))
     ax.plot([], [], ls=':', lw=2.2, color='0.4', label=('linear-regime fit (slope = $K$)' if auto else 'small-strain fit through it (slope = $K$)'))
     if not ok.all():
         ax.plot([], [], 'x', ms=10, mew=2.5, color='0.4', label='toe level, not fitted')
     npts = int(ok.sum()) + 1
     ax.set_title('Plateau stress vs volumetric strain:  ' +
                  ',  '.join(f"$K_{{\\rm {n[:4]}}}\\approx{sig(s)}$ ({k} pts)" for n, s, k in fits)
-                 + (f"  --  free fit of the first {min(n_fit or npts, npts)} of the {npts} points" if lead else f"  --  longest collinear run of the {npts} points" if auto else "  --  small-strain slopes through $\\varepsilon_{vol}=0$")
+                 + (f"  --  free fit of the first {min(n_fit or npts, npts)} of the {npts} points" if lead else f"  --  longest collinear run of the {npts} points" if auto else _vf(cfg, "  --  small-strain slopes through $\\varepsilon_{vol}=0$"))
                  + '\n' + cfg.sim_name, fontsize=12)
-    ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
+    ax.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
     ax.set_ylabel(r'plateau stress  (LJ)')
     ax.grid(alpha=0.3)
     ax.set_xlim(left=-0.01)
@@ -1615,7 +1654,7 @@ def fig_isotropy_sweep(cfg, R, levels):
     h += [Line2D([0], [0], color='0.3', ls=ls, lw=2, label=r"$\Delta\sigma'_{%s}-\Delta\mathit{\Pi}$" % c)
           for c, ls in (('xx', '-'), ('yy', '--'), ('zz', ':'))]
     h += [Line2D([0], [0], color='0.6', lw=3, alpha=0.5, label=r'$\Delta\mathit{\Pi}$ (scale)')]
-    ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
+    ax.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
     ax.set_ylabel(r'network-stress deviator  (LJ)')
     ax.set_title('Isotropy of the response across the sweep (0 = no deviator)', fontsize=15)
     ax.grid(alpha=0.3)
@@ -1717,6 +1756,9 @@ def fig_closure_sweep(cfg, R, levels):
         print('closure figure skipped (no level has a defined K)')
         return None
     rec = uni.load_M_record(cfg)
+    if rec is not None and not uni.check_record_frame(cfg, rec, 'uniaxial record'):
+        print('closure figure skipped: the uniaxial record and this sweep are in different strain frames')
+        return None
     rows = [r for r in (rec or {}).get('levels', []) if r.get('dPi') is not None and np.isfinite(r['dPi'])]
     if not rows:
         print('closure: no uniaxial record with the mean-stress columns (rerun the save_M_record cell of uniaxial_compression_sweep.ipynb'
@@ -1735,14 +1777,14 @@ def fig_closure_sweep(cfg, R, levels):
     axA.errorbar(np.r_[0, e], np.r_[0, d], yerr=np.r_[0, dh], xerr=np.r_[0, eh], fmt='o-', color=WONG['blue'], label=r'isotropic:  $\Delta\mathit{\Pi}$ (interior, mean of the three axes)', **kw)
     axA.errorbar(np.r_[0, ue], np.r_[0, ud], yerr=np.r_[0, udh], xerr=np.r_[0, ueh], fmt='s-', color=WONG['vermillion'],
                  label=r"uniaxial:  $\frac{1}{3}(\Delta\sigma'_{zz}+\Delta\sigma'_{xx}+\Delta\sigma'_{yy})$", **kw)
-    axA.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$  (uniaxial: $\varepsilon$)')
+    axA.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$') + f'  (uniaxial: ${uni.eps_tex(cfg)}$)')
     axA.set_ylabel(r'mean network stress increment  (LJ)')
     axA.grid(alpha=0.3); smart_legend(axA, fontsize=11)
 
     _ser(axB, e, levels, 'K_net', 'o', WONG['blue'], '$K$ isotropic')
     ku = np.array([r['K_uni'] for r in rows])
     axB.errorbar(ue, ku, yerr=[ku - [r['K_uni_lo'] for r in rows], [r['K_uni_hi'] for r in rows] - ku], fmt='s-', color=WONG['vermillion'],
-                 label=r'$K$ uniaxial $= \Delta\mathit{\Pi}/\varepsilon$  ($= M - \frac{4}{3}G$)', **kw)
+                 label=uni._den(cfg, r'$K$ uniaxial $= \Delta\mathit{\Pi}/\varepsilon$  ($= M - \frac{4}{3}G$)'), **kw)
     m = np.array([r['M_net'] for r in rows])
     axB.errorbar(ue, m, yerr=[m - [r['M_net_lo'] for r in rows], [r['M_net_hi'] for r in rows] - m], fmt='D:', color='k', mfc='none',
                  lw=1.5, ms=8, capsize=4, alpha=0.8, label='$M$ uniaxial (network)')
@@ -1752,7 +1794,7 @@ def fig_closure_sweep(cfg, R, levels):
             g = np.array([r['G_' + comp] for r in gr])
             axB.errorbar([r['eps'] for r in gr], g, yerr=[g - [r[f'G_{comp}_lo'] for r in gr], [r[f'G_{comp}_hi'] for r in gr] - g], fmt=mk + ':',
                          color=WONG['green'], mfc='none', lw=1.5, ms=8, capsize=4, alpha=0.8, label=f"$G$ uniaxial, from {comp}")
-    axB.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$  (uniaxial: $\varepsilon$)')
+    axB.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$') + f'  (uniaxial: ${uni.eps_tex(cfg)}$)')
     axB.set_ylabel('secant modulus  (LJ units)')
     T = closure_table(cfg, R, levels, rec)
     R['closure'] = T
@@ -1772,17 +1814,17 @@ def fig_closure_sweep(cfg, R, levels):
     axB.grid(alpha=0.3); axB.set_ylim(bottom=0); smart_legend(axB, fontsize=11)
 
     print(f"closure M = K + 4G/3, as mean network stress increments at equal volumetric strain  (uniaxial record: {rec['path']})")
-    print(f"  {'uniaxial level':>14s} {'eps_vol':>8s} {'dPi uniaxial':>20s} {'dPi isotropic (interp.)':>26s} {'difference':>20s} {'ratio':>6s}")
+    print(f"  {'uniaxial level':>14s} {('1/J-1' if uni.strain_frame(cfg) == 'eulerian' else 'eps_vol'):>8s} {'dPi uniaxial':>20s} {'dPi isotropic (interp.)':>26s} {'difference':>20s} {'ratio':>6s}")
     for q in T:
         print(f"  {q['level']:>14s} {q['eps']:8.4f} {q['uni']:10.5f} ± {q['uni_half']:.5f} {q['iso']:16.5f} ± {q['iso_half']:.5f} "
               f"{q['diff']:+10.5f} ± {q['half']:.5f} {q['ratio']:6.2f}   {'consistent' if q['ok'] else 'DIFFERENT'}"
-              f"   (between eps_vol {q['between'][0]:.3f} and {q['between'][1]:.3f})")
+              f"   (between {q['between'][0]:.3f} and {q['between'][1]:.3f})")
     skipped = [r['level'] for r in rows if r['level'] not in {q['level'] for q in T}]
     if skipped:
         print(f"  not compared (outside the isotropic strain range, no extrapolation): {', '.join(skipped)}")
     print(f"  ± = {ci}% half-widths in quadrature (uniaxial dPi; the two bracketing isotropic increments; both strains times the local slope; the chord error of the interpolation).")
     if T3:
-        print(f"closure M = K + 4G/3 from three runs: M uniaxial, K isotropic at the same eps_vol, G shear deck ({grec.get('run_id', '?')}; record: {grec['path']})")
+        print(f"closure M = K + 4G/3 from three runs: M uniaxial, K isotropic at the same volume strain ({VOL_TXT[uni.strain_frame(cfg)]}), G shear deck ({grec.get('run_id', '?')}; record: {grec['path']})")
         print(f"  {'uniaxial level':>14s} {'eps':>7s} {'gamma':>7s} {'M':>17s} {'K':>17s} {'G (shear)':>17s} {'K + 4G/3':>17s} {'M - K - 4G/3':>19s}")
         for q in T3:
             print(f"  {q['level']:>14s} {q['eps']:7.4f} {q['gamma']:7.4f} {q['M']:8.4f} ± {q['M_half']:.4f} {q['K']:8.4f} ± {q['K_half']:.4f} "
@@ -1813,7 +1855,7 @@ def _fig_closure_sweep_mref(cfg, R, levels):
         ax.axhline(float(cfg.G_REF), color=WONG['green'], ls=':', lw=1.5, label=f'$G$ (G_REF) = {sig(float(cfg.G_REF))}')
         if cfg.G_REF_CI is not None:
             ax.axhspan(float(cfg.G_REF_CI[0]), float(cfg.G_REF_CI[1]), color=WONG['green'], alpha=0.12, lw=0)
-    ax.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
+    ax.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
     ax.set_ylabel('modulus  (LJ units)')
     ax.set_title(r'Closure $M = K + \frac{4}{3}G$ across the sweep (M_REF: one number, no uncertainty)', fontsize=13)
     ax.grid(alpha=0.3)
@@ -1827,10 +1869,11 @@ def _fig_closure_sweep_mref(cfg, R, levels):
 def print_summary(cfg, levels):
     """One line per level with the headline numbers."""
     ci = int(cfg.ci_level * 100)
-    how = 'K = increment from the eps_vol = 0 reference' if cfg.K_SUBTRACT_REF else 'K = absolute stress / eps_vol'
-    print(f'\nSUMMARY  ({cfg.sim_name}; {ci}% CIs; {how}; eps_vol = {cfg.K_STRAIN} (used: {", ".join(sorted(set(L.get("eps_src", cfg.K_STRAIN) for L in levels)))})'
+    vt = VOL_TXT[uni.strain_frame(cfg)]
+    how = f'K = increment from the zero-strain reference, over {vt}' if cfg.K_SUBTRACT_REF else f'K = absolute stress / ({vt})'
+    print(f'\nSUMMARY  ({cfg.sim_name}; {ci}% CIs; {how}; STRAIN_FRAME = {uni.strain_frame(cfg)}; strain source = {cfg.K_STRAIN} (used: {", ".join(sorted(set(L.get("eps_src", cfg.K_STRAIN) for L in levels)))})'
           + ('; K lower bounds include delta_sys' if cfg.RELAX_SYS else '') + ')')
-    print(f"{'target':>7s} {'eps_vol':>8s} {'eps_Rg':>8s} {'K_net':>22s} {'K_net(Rg)':>10s} {'K_plates':>22s} {'dev/dPi':>8s} {'delta_sys':>10s}   "
+    print(f"{'level':>7s} {('1/J-1' if uni.strain_frame(cfg) == 'eulerian' else 'eps_vol'):>8s} {('(Rg)' if uni.strain_frame(cfg) == 'eulerian' else 'eps_Rg'):>8s} {'K_net':>22s} {'K_net(Rg)':>10s} {'K_plates':>22s} {'dev/dPi':>8s} {'delta_sys':>10s}   "
           f"{'D_m(unload)':>22s} {'kappa=D_m/K':>11s}" + (f" {'G=3(M-K)/4':>11s} {'D_c=(M/K)D_m':>12s}" if cfg.M_REF is not None else ''))
     for L in levels:
         c = lambda v, lo, hi: f'{v:.4f} [{lo:.4f},{hi:.4f}]'      # noqa: E731
@@ -1846,9 +1889,9 @@ def print_summary(cfg, levels):
               + (f" {L['G_from_MK']:11.4f}" if 'G_from_MK' in L else '')
               + (f" {L['Dc_from_Dm']:12.4f}" if 'Dc_from_Dm' in L else (f" {'n/a':>12s}" if cfg.M_REF is not None else ''))
               + ('' if L.get('eps_ok', True) else '   <- toe level: strain not resolved above zero, K undefined'))
-    print(f"  eps_vol = the K denominator ('{cfg.K_STRAIN}');  K_net(Rg) = the same stress increment over the network's own Rg strain")
+    print(f"  level = the file tag (target 1 - V/V0);  {vt} = the K denominator ('{cfg.K_STRAIN}');  K_net(Rg) = the same stress increment over the network's own Rg strain")
     if cfg.RELAX_SYS:
-        print('  delta_sys = (plate plateau - fitted tail asymptote) / eps_vol;  * = larger than the K_net half-width')
+        print(f'  delta_sys = (plate plateau - fitted tail asymptote) / ({vt});  * = larger than the K_net half-width')
     if any(L.get('Dm') is not None for L in levels):
         print('  D_m = diffusivity of the FREE re-swelling after the hold (deck Phase 2c; joint displacement-profile fit, bracket = 95 % noise (+) the range of the per-axis fits);'
               '  kappa = D_m / K_net' + (';  D_c = (M/K) D_m = the confined diffusivity a uniaxial hold would show' if cfg.M_REF is not None else ''))
@@ -2267,7 +2310,7 @@ def fig_Dm_sweep(cfg, R, levels):
             e_, d_ = zip(*pts)
             axD.plot(e_, d_, 'x', color=AX_COLOR[a], ms=8, mew=1.8, label=f'along {a}')
     axD.set_yscale('log')
-    axD.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$ (of the compression the gel re-swells from)')
+    axD.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$ (of the compression the gel re-swells from)'))
     axD.set_ylabel(r'$D_m$  ($\sigma^2/\tau$)')
     axD.set_title(r'(a) $D_m$ of the free re-swelling vs the strain released', fontsize=14)
     axD.grid(alpha=0.3)
@@ -2277,7 +2320,7 @@ def fig_Dm_sweep(cfg, R, levels):
     khi = np.array([L.get('kappa_hi', np.nan) for L in hd])
     axK.errorbar(eps, ka, yerr=[np.clip(ka - klo, 0, None), np.clip(khi - ka, 0, None)], fmt='s-', color=WONG['green'], lw=2, ms=9, capsize=5,
                  label=r'$\kappa = D_m / K_{\rm network}$ (bar: the $D_m$ and $K$ intervals)')
-    axK.set_xlabel(r'volumetric strain  $\varepsilon_{vol}$')
+    axK.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
     axK.set_ylabel(r'$\kappa = D_m/K$  ($\sigma^4/(\epsilon\,\tau)$)')
     axK.set_title(r'(b) mobility $\kappa$ from the same run', fontsize=14)
     axK.grid(alpha=0.3)
@@ -2313,7 +2356,7 @@ def fig_Dm_profiles_sweep(cfg, R, levels):
                 ax.set_axis_off()
                 continue
             _dm_profile_panel(ax, Pa, a, norm, cmap)
-            ax.set_title(fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])} (_c{L['lvl']}), along {a}:  $D_m$ = {sig(Pa['Dm'])},  $R^2$ = {sig(Pa['R2'])}"
+            ax.set_title(_vf(cfg, fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])} (_c{L['lvl']}), along {a}:  $D_m$ = {sig(Pa['Dm'])},  $R^2$ = {sig(Pa['R2'])}")
                          + ('  (bound)' if Pa['at_bound'] else ''), fontsize=12, color=AX_COLOR[a])
         sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
         sm.set_array([])
@@ -2347,7 +2390,7 @@ def fig_Dm_time_sweep(cfg, R, levels):
             mod = Pa['amps'][0] * Pa['growth'](Pa['Dm'])[:, 0]
             ax.plot(t, dat, 'o', color=col, ms=5 if len(t) < 60 else 2.5, alpha=0.6)
             ax.plot(t, mod, '-', color=col, lw=2.0,
-                    label=fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])}:  $D_m$ = {sig(Pa['Dm'])},  $\tau_1$ = {Pa['tau1_axis']:.0f} $\tau$")
+                    label=_vf(cfg, fr"$\varepsilon_{{vol}}$ = {sig(L['eps'])}:  $D_m$ = {sig(Pa['Dm'])},  $\tau_1$ = {Pa['tau1_axis']:.0f} $\tau$"))
             axr.plot(t, dat - mod, 'o', color=col, ms=4 if len(t) < 60 else 2.5, alpha=0.6)
         axr.axhline(0.0, color='k', lw=0.8)
         ax.set_title(fr'({"abc"[j]}) along {a}: first mode', fontsize=13, color=AX_COLOR[a])
@@ -2388,7 +2431,7 @@ def fig_ratio(cfg, R, L):
         print('anisotropy figure skipped (no profiles)')
         return None
     fig, (axA, axB) = plt.subplots(1, 2, figsize=(18, 6), constrained_layout=True)
-    fig.suptitle(f"Network-stress anisotropy over the hold   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}}={sig(L['eps'])}$",
+    fig.suptitle(_vf(cfg, f"Network-stress anisotropy over the hold   |   {cfg.RUN_ID}   |   $\\varepsilon_{{vol}}={sig(L['eps'])}$"),
                  fontsize=14, fontweight='bold')
     ls = {'xx': '-', 'yy': '--', 'zz': ':'}
     for ax, ref in ((axA, False), (axB, True)):
@@ -2412,7 +2455,7 @@ def fig_ratio(cfg, R, L):
     axA.set_ylabel(r"$\langle\sigma'_{ii}\rangle_{\rm int}/\langle\mathit{\Pi}\rangle_{\rm int}$")
     axA.set_title('(a) absolute (1 = isotropic network stress)', fontsize=13)
     axB.set_ylabel(r"$\Delta\langle\sigma'_{ii}\rangle_{\rm int}/\Delta\langle\mathit{\Pi}\rangle_{\rm int}$")
-    axB.set_title(r'(b) increments from $\varepsilon_{vol}=0$ (the response to the plates)', fontsize=13)
+    axB.set_title(_vf(cfg, r'(b) increments from $\varepsilon_{vol}=0$ (the response to the plates)'), fontsize=13)
     return _save(fig, cfg, 'network_stress_ratio', L['lvl'])
 
 
@@ -2439,7 +2482,7 @@ def fig_ratio_sweep(cfg, R, levels):
                                  for c in COMPONENTS]
     ax.set_xlabel('time step')
     ax.set_ylabel(r"$\Delta\langle\sigma'_{ii}\rangle_{\rm int}/\Delta\langle\mathit{\Pi}\rangle_{\rm int}$")
-    ax.set_title(f'Network-stress anisotropy (increments from $\\varepsilon_{{vol}}=0$) along {a0}, all levels', fontsize=15)
+    ax.set_title(_vf(cfg, f'Network-stress anisotropy (increments from $\\varepsilon_{{vol}}=0$) along {a0}, all levels'), fontsize=15)
     ax.grid(alpha=0.3)
     smart_legend(ax, handles=h, fontsize=11)
     return _save(fig, cfg, 'sweep_network_stress_ratio')

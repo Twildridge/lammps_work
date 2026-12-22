@@ -19,6 +19,13 @@ output trees:
 
 Every file uses the exact header/column layout the decks write, so a reader that
 works here works on cluster output.  Usage:  python make_fixtures.py <root>
+
+Strain frame (2026-12-21).  The geometry files hold what the decks write: reference-size strains
+(1 - L/L0, 1 - V/V0) and level tags.  The synthetic STRESSES are linear in the strain of one frame,
+FRAME ('eulerian' unless FIXTURE_STRAIN_FRAME=lagrangian): stress = modulus x fstrain(1 - V/V0), with
+fstrain(e) = e/(1 - e) = 1/J - 1 for 'eulerian' and e = 1 - J for 'lagrangian'.  So the library returns
+K_TRUE with STRAIN_FRAME = FRAME, and K_TRUE x J^(+-1) in the other frame; lib_headless_test.py asserts
+both.  The frame is written to <root>/fixture_frame.txt.
 """
 import os
 import sys
@@ -26,6 +33,17 @@ import numpy as np
 from pathlib import Path
 
 rng = np.random.default_rng(7)
+FRAME = os.environ.get('FIXTURE_STRAIN_FRAME', 'eulerian')     # the frame in which the synthetic stresses are linear
+assert FRAME in ('eulerian', 'lagrangian'), f'FIXTURE_STRAIN_FRAME must be eulerian or lagrangian (got {FRAME!r})'
+M_TRUE, M_LAT = 0.30, 0.12                 # two-piston compression: sigma'_zz and sigma'_xx,yy per unit strain of FRAME
+
+
+def fstrain(e, frame=None):
+    """A reference-size strain (1 - L/L0 or 1 - V/V0 = 1 - J) as the compression-positive strain of `frame`
+    (default FRAME): e/(1 - e) = 1/J - 1 for 'eulerian', e for 'lagrangian'."""
+    return e / (1.0 - e) if (frame or FRAME) == 'eulerian' else e
+
+
 DATANAME = 'fixture_slab'
 INTER = '1.0_1.0'
 LX, LY, LZ = 40.0, 40.0, 200.0
@@ -83,7 +101,7 @@ def gel_mask(zc=ZC, lo=Z_GEL_LO, hi=Z_GEL_HI):
 
 def stress_profiles(steps, eps=0.0, dp=0.0, ref=False):
     """polymer + solvent sigma_zz/xx/yy profiles: reservoir at 1.5 (+dp on the feed side),
-    polymer partial ~0.4 in the gel, network stress ~ 0.3*eps."""
+    polymer partial ~0.4 in the gel, network stress M_TRUE * eps (lateral M_LAT * eps); eps = the strain of FRAME."""
     out = {}
     g = gel_mask()
     feed = ZC > Z_GEL_HI
@@ -91,7 +109,7 @@ def stress_profiles(steps, eps=0.0, dp=0.0, ref=False):
         P, S = [], []
         for k, t in enumerate(steps):
             relax = 1.0 if ref else (1.0 - 0.5 * np.exp(-k / 3.0))
-            p = np.where(g, 0.42 + (0.3 if comp == 'zz' else 0.12) * eps * relax, 0.0) + rng.normal(0, 0.01, NB)
+            p = np.where(g, 0.42 + (M_TRUE if comp == 'zz' else M_LAT) * eps * relax, 0.0) + rng.normal(0, 0.01, NB)
             sv = np.where(g, 1.08, 1.5) + np.where(feed, dp, 0.0) + rng.normal(0, 0.01, NB)
             sv[(ZC < Z_PERM) | (ZC > Z_FEED)] = 0.0
             p[(ZC < Z_PERM) | (ZC > Z_FEED)] = 0.0
@@ -331,7 +349,7 @@ def two_piston_comp(root, levels=('0.05', '0.10')):
         write_print(pd_ / f'piston_position_{st}.dat', '# step z_load z_feed z_perm', np.column_stack([steps, zd, zfeed, zperm]))
         write_print(pd_ / f'support_position_{st}.dat', '# step z_support', np.column_stack([steps, zs]))
         write_print(pd_ / f'piston_velocity_{st}.dat', '# step vz_load vz_feed vz_perm', np.column_stack([steps, -0.04 * (drive < 1), 0 * steps, 0 * steps]))
-        Fd = (0.3 * eps * (1 - 0.5 * np.exp(-(steps - t_start) / 1500)) * LX * LY) * (drive >= 1) + rng.normal(0, 15, n)
+        Fd = (M_TRUE * fstrain(eps) * (1 - 0.5 * np.exp(-(steps - t_start) / 1500)) * LX * LY) * (drive >= 1) + rng.normal(0, 15, n)
         Ff = 1.5 * LX * LY + rng.normal(0, 30, n)
         Fp = -1.5 * LX * LY + rng.normal(0, 30, n)
         write_print(pd_ / f'piston_force_{st}.dat', '# step F_load F_fluid_feed F_fluid_perm   (pair force on each sheet, z)', np.column_stack([steps, Fd, Ff, Fp]))
@@ -350,7 +368,7 @@ def two_piston_comp(root, levels=('0.05', '0.10')):
         write_print(vd / f'box_dimensions_{st}.dat', None, np.column_stack([steps, LX + 0 * steps, LY + 0 * steps, LZ + 0 * steps]))
         write_print(vd / f'polymer_com_{st}.dat', None, np.column_stack([steps, 20 + 0 * steps, 20 + 0 * steps, 105 + 0 * steps]))
         write_print(vd / f'gel_edges_{st}.dat', None, np.column_stack([steps, Z_GEL_LO + 0.5 * eps * L0 * drive, Z_GEL_HI - 0.5 * eps * L0 * drive, zd, zs]))
-        pro = stress_profiles(steps, eps=eps)
+        pro = stress_profiles(steps, eps=fstrain(eps))        # linear in the strain of FRAME
         for comp in ('zz', 'xx', 'yy'):
             write_ave_time_vector(sd / f'sigma{comp}_polymer_{st}.dat', 'avg', f'c_sigma{comp}_poly', steps, pro[comp][0])
             write_ave_time_vector(sd / f'sigma{comp}_solvent_{st}.dat', 'avg', f'c_sigma{comp}_solv', steps, pro[comp][1])
@@ -538,7 +556,7 @@ def six_plate_bulk(root, levels=('0.05', '0.10')):
         eps_t = 1.0 - (1.0 - e_lin * drive) ** 3
         relax = 1.0 + 0.5 * np.exp(-(steps - t_start) / 900.0)
         write_print(pd_ / f'plate_position_{st}.dat', hdr_pos, np.column_stack([steps] + [[p[f] for p in planes_t] for f in B_FACES]))
-        press = B_P_REF + K_TRUE * eps_t * relax
+        press = B_P_REF + K_TRUE * fstrain(eps_t) * relax          # linear in the volume strain of FRAME
         F = plate_rows(steps, planes_t, press)
         write_print(pd_ / f'plate_force_{st}.dat', hdr_F.replace('TimeStep', 'step'), F)
         write_print(pd_ / f'plate_force_avg_{st}.dat', '# Time-averaged data for fix out_plate_force_avg\n' + hdr_F, F)
@@ -570,7 +588,7 @@ def six_plate_bulk(root, levels=('0.05', '0.10')):
         hs = steps[drive >= 1.0][::3]                       # hold snapshots (the averaging fixes live in the hold only)
         t_hold = steps[drive >= 1.0][0]                     # the plates stop here: u = 0 of the hold-referenced displacement
         for a in 'zxy':
-            zc, g, pro, dens = _b_profiles(a, hs, K_TRUE * eps)
+            zc, g, pro, dens = _b_profiles(a, hs, K_TRUE * fstrain(eps))
             for comp in ('zz', 'xx', 'yy'):
                 write_ave_time_vector(sd / f'{_b_name("sigma", a, False, comp, "polymer")}_{st}.dat', 'avg', 'c_prof_p', hs, pro[comp][0])
                 write_ave_time_vector(sd / f'{_b_name("sigma", a, False, comp, "solvent")}_{st}.dat', 'avg', 'c_prof_s', hs, pro[comp][1])
@@ -601,7 +619,7 @@ def six_plate_bulk(root, levels=('0.05', '0.10')):
         tt_u = (usteps - t_u0) * B_DT
         Ru = _b_cube_remaining(tt_u, B_DM, Lrg_hold)
         write_print(pd_ / f'plate_position_{ust}.dat', hdr_pos, np.column_stack([usteps] + [[p[f] for p in planes_u] for f in B_FACES]))
-        press_u = (B_P_REF + K_TRUE * eps) * (1.0 - retr)
+        press_u = (B_P_REF + K_TRUE * fstrain(eps)) * (1.0 - retr)
         Fu = plate_rows(usteps, planes_u, press_u)
         write_print(pd_ / f'plate_force_{ust}.dat', hdr_F.replace('TimeStep', 'step'), Fu)
         write_print(pd_ / f'plate_force_avg_{ust}.dat', '# Time-averaged data for fix uout_plate_force_avg\n' + hdr_F, Fu)
@@ -636,7 +654,7 @@ def six_plate_bulk(root, levels=('0.05', '0.10')):
             P_all = {c: ([], []) for c in ('zz', 'xx', 'yy')}
             dens_u = []
             for j, t_ in enumerate(hs_u):
-                zc, g, pro, dens = _b_profiles(a, [t_], K_TRUE * eps * Rb_u[j], ref=True)     # ref=True: no extra relaxation factor
+                zc, g, pro, dens = _b_profiles(a, [t_], K_TRUE * fstrain(eps) * Rb_u[j], ref=True)     # ref=True: no extra relaxation factor
                 for c in P_all:
                     P_all[c][0].append(pro[c][0][0])
                     P_all[c][1].append(pro[c][1][0])
@@ -704,5 +722,6 @@ if __name__ == '__main__':
     flatten_to_flow_data(root / 'two_piston_perm', fdl / 'raw_data' / 'uniaxial_permeation' / 'fixture_perm', fdl / 'raw_data' / 'traj_files.nosync')
     flatten_to_flow_data(root / 'two_piston_comp', fdl / 'raw_data' / 'uniaxial_compression' / 'fixture_comp', fdl / 'raw_data' / 'traj_files.nosync')
     flatten_to_flow_data(root / 'six_plate_bulk', fdl / 'raw_data' / 'isotropic_compression' / 'fixture_bulk', fdl / 'raw_data' / 'traj_files.nosync')
-    print(f'fixtures written under {root}\n  one_piston stem      {s1}\n  two_piston_perm stem {s2}\n  two_piston_comp stem {s3}\n'
+    (root / 'fixture_frame.txt').write_text(FRAME + '\n')
+    print(f'fixtures written under {root}   (stresses linear in the {FRAME} strain)\n  one_piston stem      {s1}\n  two_piston_perm stem {s2}\n  two_piston_comp stem {s3}\n'
           f'  six_plate_bulk stem  {s4}   (built from K_TRUE = {K_TRUE})')

@@ -92,6 +92,23 @@ Every notebook has the layout Config → sync → load/compute → figures (one 
 
 **Sync from Expanse or Pod.** The sync cell of the uniaxial, shear and isotropic notebooks (`sync_from_expanse` → `uni.sync_pull`) pulls from the cluster named by `CLUSTER` in the Config: `'expanse'` (password + TOTP), `'pod'` (password; the campus VPN has to be connected) or `'auto'`, the default. `'auto'` asks the cluster this run was last pulled from (remembered in `<DATA_DIR>/.sync_cluster`), else Expanse, and then the other one for whatever is still missing; Pod is asked only when its login node answers, so with the VPN down it is skipped with a note and the missing files are not recorded as absent. Hosts, users and paths are in `CLUSTERS` in `lib/uniaxial.py`; `RUNS_ROOT` / `TRAJ_ROOT` stay the Expanse paths and are translated for Pod (`$HOME/Documents/lammps_runs`, `/scratch/$USER/lammps_trajectories`). The Pod path has been tested with a mocked login only, not yet against Pod. `chain_length_comparison.ipynb` and `calibration_analysis.ipynb` still pull from Expanse only.
 
+**Strain frame (`STRAIN_FRAME`, 2026-12-21).** `uni.Config` and `iso.Config` have one field for the strain every compression modulus divides by. With J = V/V₀ (uniaxial: L/L₀) and compression counted positive:
+
+| `STRAIN_FRAME` | uniaxial | isotropic | from the displacement profile |
+|---|---|---|---|
+| `'eulerian'` (default) | −ε_zz = L₀/L − 1 = 1/J − 1 | 1/J − 1 = V₀/V − 1 = ∏(1 − s_a) − 1 | slope s of u against the current position; −ε = −s |
+| `'lagrangian'` | 1 − L/L₀ = 1 − J | 1 − J = 1 − V/V₀ | slope against the reference position (a current-position slope converted with −s/(1 − s)) |
+
+The Eulerian frame is the one of the methods notes (6.1b to 6.1e); `'lagrangian'` reproduces every number computed before 2026-12-21. The two are related by e_E = e_L/(1 − e_L), so at one level a secant modulus obeys M_E = M_L · J, and the same for K, the lateral-stress G of a compression hold, `M_piston`, `K_plates` and δ; κ = D/M goes the other way. Interval bounds do not scale by exactly J where the strain's own error is part of them, because its relative half-width is larger by 1/J in the Eulerian measure. Small-strain slopes are fits through several levels and change by more than one level's J.
+
+- The frame applies to every strain option (`M_STRAIN` / `K_STRAIN` = `'disp'`, `'rg'`, `'plate'`, `'applied'`) and to the strain diagnostics drawn next to them.
+- It does not touch the level labels and file tags (`L['eps']` in the uniaxial library, `L['lvl']`, `eps_nominal`): a level called 0.10 is still the deck's 1 − L/L₀ or 1 − V/V₀ target. Nor does it touch the D_c and D_m fits, the stresses, the permeation M = ΔP L_ss/(2|u_F|), or anything in `lib/shear.py` (J = 1 in simple shear).
+- Record files (`M_record.json`, `M_record_latest.json`, the `compression_records/` copy) carry `STRAIN_FRAME`; a record without the key is Lagrangian. A record is used only by a Config of the same frame: the permeation check, the M overlay and the isotropic closure print a refusal otherwise, and `compare.check_frames` raises when decks of two frames are combined. The permeation check integrates the record's strain over the reference coordinate, so it converts the record to 1 − J internally; its result does not depend on the frame.
+- `M_REF` and `M_REF_CI` in a Config are typed in by hand and have to be in the Config's frame.
+- `docs/eulerian_rerun.md` lists the old and new value of every modulus quoted in the methods notes.
+
+**Rerunning the notebooks without the sync.** `python scripts/tests/rerun_notebooks.py [notebook ...]` executes notebooks in place from `scripts/` with `SYNC` off for the run (no login, no download) and puts the switch back before writing, so only the outputs change. With no argument it runs them in the order that keeps the record files right: shear sweep, shear single, uniaxial single, uniaxial sweep (the sweep's `M_record_latest.json` is the one the others read), isotropic single and sweep, permeation, chain length, manuscript figures, error analysis.
+
 Every printed number has at most 3 significant figures, and legends are placed by `uni.smart_legend` so that they do not cover data.
 
 Two `uni.Config` knobs control the figure style of the three two-piston notebooks. Both are on by default. `iso.Config` sets both off, and the shear and cross-deck notebooks do not use these figures.
@@ -137,7 +154,7 @@ The summary prints the plates over the level (support, load piston, feed and per
 
 **Pore-pressure baseline.** The baseline is the feed-reservoir interior, because the box top is vacuum in this geometry. It is rebuilt per stress snapshot from the measured feed-piston plane (`piston_position`, column `z_feed`), keeping only bins that lie entirely at least `Config.res_wall_margin` (3 σ) clear of the piston sheet. The bin touching a wet piston under-reads σ_zz by about 0.07 (depletion layer plus the wall virial booked on the piston atoms), which shifts every σ′ by +0.016 if it is included. Results computed before 2026-09-22 carry that shift.
 
-**Moduli.** `M_network` is the plateau-averaged interior network-stress increment from the ε = 0 reference divided by the strain. `M_piston` is the load-piston pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, divided by the strain. The strain is the network's own (`M_STRAIN = 'disp'`, the slope of the steady displacement profile u_z(Z)), and its CI is added in quadrature.
+**Moduli.** `M_network` is the plateau-averaged interior network-stress increment from the ε = 0 reference divided by the strain, −ε_zz = 1/J − 1 with the default `STRAIN_FRAME` (see the conventions above). `M_piston` is the load-piston pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, divided by the strain. The strain is the network's own (`M_STRAIN = 'disp'`, the slope of the steady displacement profile u_z against the current position z; profiles binned by the reference position Z are converted with −s/(1 + s)), and its CI is added in quadrature.
 
 **Intervals of the network moduli (2026-12-16).** The 95 % interval of a network M, G or K is a t-interval over the plateau's time blocks (`block_half`). Each profile snapshot is the LAMMPS average over a whole output interval and counts as one block (5 blocks in the last 25 % of a 20-snapshot hold, 3 in the shear runs). The interior mean is taken first, one value per block. The reference's own interval, formed the same way, and the strain's interval are added in quadrature. For G and for σ'_zz/σ'_xx the anisotropy is formed inside each block, so a fluctuation shared by the components cancels. With fewer than two blocks the scatter over the bins is used; it is also the floor, because two or three blocks can agree by chance. Until 2026-12-16 the scatter over the bins was the interval. The bins of one snapshot share the same slow fluctuation and the same pore baseline, so that interval was too narrow, by a factor of 2 to 5 for M on `random_10b_wide_comp_sweep_1`. The values did not change. The plate and piston moduli keep their block bootstrap in time.
 
@@ -322,9 +339,9 @@ These are the bulk-modulus counterparts of the uniaxial compression notebooks. `
 
 **Per level.**
 
-- The measured plate ε_vol and the network's own Rg and bounding-box volumetric strains.
-- **K_network**: the plateau-averaged interior ⟨Π⟩ increment from the ε_vol = 0 reference, over ε_vol, per profile axis and their mean (formed exactly as `M_network`, with the interval over time blocks and, since 2026-12-16, the strain's interval in K_network and K_plates).
-- **K_plates**: the mean plate pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, over ε_vol (formed exactly as `M_piston`).
+- The measured plate volume strain and the network's own Rg and bounding-box volume strains, all as 1/J − 1 with the default `STRAIN_FRAME` (1 − J with `'lagrangian'`). The displacement-profile value is ∏(1 − s_a) − 1 from the three per-axis slopes s_a against the current position.
+- **K_network**: the plateau-averaged interior ⟨Π⟩ increment from the zero-strain reference, over the volume strain 1/J − 1, per profile axis and their mean (formed exactly as `M_network`, with the interval over time blocks and, since 2026-12-16, the strain's interval in K_network and K_plates).
+- **K_plates**: the mean plate pressure over the drift-tested plateau window (error of the run average from its statistical inefficiency, `lib/errors.py`), as an increment, over the same volume strain (formed exactly as `M_piston`).
 - `K_net(Rg)`: the same stress over the network's own strain.
 - δ_sys from the plate tail (`RELAX_SYS`).
 - The isotropy of Δσ′. There is no G under isotropic loading.
@@ -432,7 +449,7 @@ This notebook builds figures from more than one deck's run. One Config per deck,
 
 ##### D_c(φ_s) and κ(φ_s) (`cmp.phi_dependence`)
 
-- The compression levels are uniform states. Each has σ′ and the displacement-strain secant M = Δσ′/ε_disp; together they give the equilibrium curve σ′(φ_s) (PCHIP, Monte-Carlo CI) for the closures.
+- The compression levels are uniform states. Each has σ′ and the displacement-strain secant M = Δσ′/(−ε_zz) (displacement-profile strain, in the Config's `STRAIN_FRAME`); together they give the equilibrium curve σ′(φ_s) (PCHIP, Monte-Carlo CI) for the closures.
 - The compression-side D_c is the unload profile fit of every level that has one (`cmp.unload_states`, over all compression decks in `CFG`; at present the `_andrelax` run, level 0.10), with κ = D_c/M from that level's secant M. Closure (ii) and `print_phi_kinds` use it too. The hold D_c is a load measurement and is not used; `compression_states` carries no D_c.
 - The steady permeation membrane spans a range of φ_s at one flux. Over the fit range D_c = q L/ln[(1−φ_P)/(1−φ_F)], from the flux and the steady φ_s(z) only. The z-segment values are printed and drawn only with `SHOW_SEGMENTS`.
 - The curve σ′(φ_s) is in absolute network stress (each level's increment plus the seated reference's own σ′) and is not extrapolated. `EOS_ANCHOR` adds the permeation run's zero-flux reference as the free-swollen state.
@@ -473,7 +490,8 @@ The tests are in `scripts/tests/`.
 - `run_plot_tests.sh` builds synthetic one-piston, two-piston and six-plate run trees (`make_fixtures.py`) and runs the three plotters on them.
 - `run_notebook_tests.sh` executes the two-piston notebooks headlessly on the same tree.
 - `lint_lmp.py` statically checks a deck: definitions before use, unfix/undump pairing, labels, forwarded `-var`s.
-- `lib_headless_test.py` asserts the library's stage readings on the `two_piston_perm` fixture, which carries both the velocity-controlled and the frozen stage.
+- `lib_headless_test.py` asserts the library's stage readings on the `two_piston_perm` fixture, which carries both the velocity-controlled and the frozen stage. It runs the compression and isotropic fixtures with `STRAIN_FRAME` `'eulerian'` and `'lagrangian'` and asserts secant(eulerian) = secant(lagrangian) × J for M, G, K and δ at every level, that the D_c and D_m fits and the stresses do not move, the strain conversion of `_fit_disp_line` for both binnings, and that a record of the other frame is refused. The fixture stresses are linear in the strain of one frame (`FIXTURE_STRAIN_FRAME`, default `eulerian`); the test passes on fixtures built either way.
+- `rerun_notebooks.py` is not a test: it reruns the real notebooks in place on the local data (see the conventions above).
 - `errors_test.py` checks `lib/errors.py` on a series with a known correlation time: FFT against direct correlation function, the recovered s, the coverage of the 95 % interval, the fluctuation error and the short-run flag.
 - `dc_convention_test.py` checks the hold, permeation and unload D_c fitters against a finite-difference solver.
 - The six-plate fixture is built from a known K and a known D_m (an unload with the free-cube series), and the test asserts that the library returns both.

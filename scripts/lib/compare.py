@@ -134,6 +134,17 @@ def _is_iso(cfg):
     return type(cfg).__module__ == 'isotropic'
 
 
+def check_frames(*decks):
+    """Refuse to combine decks whose strains are in different frames (uni.Config.STRAIN_FRAME, 2026-12-21): a modulus
+    or a kappa = D/M formed with the Lagrangian strain of one deck and the Eulerian strain of another is neither.
+    Shear decks carry no frame (J = 1).  Raises ValueError; returns the common frame (None without a framed deck)."""
+    fr = [(d['cfg'].RUN_ID, uni.strain_frame(d['cfg'])) for d in decks if d and d.get('kind') != 'shear' and d.get('cfg') is not None]
+    if len({f for _, f in fr}) > 1:
+        raise ValueError('decks in different strain frames are not combined: ' + ', '.join(f'{k}: {v}' for k, v in fr)
+                         + '.  Set the same STRAIN_FRAME in every Config.')
+    return fr[0][1] if fr else None
+
+
 def load_deck(cfg, verbose=True):
     """Load one run with the library its Config belongs to.
     uni.Config(mode='compression') -> dict(kind='compression', cfg, R, levels)   (M, G, D_c, phi per level)
@@ -465,6 +476,7 @@ def phi_dependence(ccfg, comp, perm, unload=None):
     perm: the permeation run;  unload: a compression deck, or a list of them, whose levels have an unload -- the
     ONLY source of a compression-side D_c here (2026-10-21).  Levels of `comp` with an unload count too."""
     decks = [comp] + [d for d in ([unload] if isinstance(unload, dict) else list(unload or [])) if d is not None]
+    check_frames(perm, *decks)                              # one strain frame across the decks (2026-12-21)
     anchor = None
     key = 'phi_' + ccfg.PHI_KIND
     Rp = perm['R']

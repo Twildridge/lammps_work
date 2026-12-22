@@ -1,6 +1,11 @@
 """Drive lib/uniaxial.py and lib/isotropic.py on the synthetic flow_data_local tree exactly as the
 two-piston and the bulk-modulus notebooks do (SYNC off).
-Usage: python lib_headless_test.py <fixture_root>"""
+Usage: python lib_headless_test.py <fixture_root>
+
+Strain frames (2026-12-21): the compression and bulk-modulus parts run with STRAIN_FRAME 'eulerian' AND
+'lagrangian' on the same files.  The fixture stresses are linear in the strain of one frame
+(<fixture_root>/fixture_frame.txt, make_fixtures.FRAME), so the library must return the built modulus in
+that frame, modulus x J^(+-1) in the other, and secant(eulerian) = secant(lagrangian) x J at every level."""
 import sys, importlib, os
 os.environ['LAMMPS_NO_PERM_RECORD'] = '1'   # save_M_record: no compression record in the repository from fixtures
 from pathlib import Path
@@ -9,7 +14,22 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 plt.show = lambda *a, **k: None
+import io, contextlib
 root = Path(sys.argv[1])
+FIX = (root / 'fixture_frame.txt').read_text().strip() if (root / 'fixture_frame.txt').exists() else 'lagrangian'
+FRAMES = ('eulerian', 'lagrangian')
+
+
+def fstrain(e, frame):
+    """the reference-size strain 1 - V/V0 (a level tag) as the compression-positive strain of `frame`"""
+    return e / (1.0 - e) if frame == 'eulerian' else e
+
+
+def quiet(f, *a, **k):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return f(*a, **k)
+
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'lib'))
 import uniaxial as uni
 uni.setup_style()
@@ -39,6 +59,100 @@ for f in (uni.fig_volfrac_sweep, uni.fig_total_stress_sweep, uni.fig_partial_str
 uni.fig_strain(cfg, R, LEVELS, stem='sweep_strain_diagnostic')
 assert L['wet'] is not None and 'P_feed_meas' in L['wet']['plat']
 
+print('\n################ strain frames: unit checks + the compression fixture in both frames ################')
+assert cfg.STRAIN_FRAME == 'eulerian', 'the default frame must be eulerian'
+# (1) uni._fit_disp_line: a uniform compression J, binned by the reference and by the current position
+Jt = 0.85
+Zr = np.arange(0.5, 60.0, 1.0)                              # reference positions: u = (J - 1)(Z - Z0)
+zc_ = np.arange(0.5, 50.0, 1.0)                             # current positions:   u = (1 - 1/J)(z - Z0)
+nat = np.full(len(Zr), 1.0e4)                              # well above cfg.Ncount_min
+noise = np.random.default_rng(3).normal(0, 0.01, (6, len(Zr)))
+uL, uE = (Jt - 1.0) * (Zr - 5.0), (1.0 - 1.0 / Jt) * (zc_ - 5.0)
+halves = {}
+for frame, want in (('eulerian', 1.0 / Jt - 1.0), ('lagrangian', 1.0 - Jt)):
+    cfg.STRAIN_FRAME = frame
+    a = uni._fit_disp_line(cfg, Zr, uL, nat, 'lagrangian', uL + noise)
+    b = uni._fit_disp_line(cfg, zc_, uE, nat[:len(zc_)], 'eulerian', uE + noise[:, :len(zc_)])
+    assert abs(a['eps'] - want) < 1e-9 and abs(b['eps'] - want) < 1e-9, (frame, a['eps'], b['eps'], want)
+    assert a['frame'] == b['frame'] == frame and a['eps_lo'] < a['eps'] < a['eps_hi']
+    assert abs(uni.strain_J(frame, a['eps']) - Jt) < 1e-9 and abs(uni.to_lagrangian(frame, a['eps']) - (1.0 - Jt)) < 1e-9
+    halves[frame] = (a['eps_half_frames'], b['eps_half_frames'])
+# the half-widths go through the same conversion: d(1/J - 1) = d(1 - J) / J^2
+assert abs(halves['eulerian'][0] / halves['lagrangian'][0] * Jt ** 2 - 1.0) < 0.02, halves
+assert abs(halves['eulerian'][1] / halves['lagrangian'][1] * Jt ** 2 - 1.0) < 0.02, halves
+cfg.STRAIN_FRAME = 'eulerian'
+assert abs(uni.to_frame(cfg, 0.2) - 0.25) < 1e-12 and uni.record_frame({}) == 'lagrangian'
+try:
+    uni.Config(DATANAME='fixture_slab', INTERACTION='1.0_1.0', RUN_ID='fixture_comp', COMP_LEVELS=['0.05'], mode='compression', base_dir=base, STRAIN_FRAME='total')
+    raise SystemExit('an unknown STRAIN_FRAME was accepted')
+except AssertionError:
+    pass
+# (2) the same files in both frames, for each strain option: every secant obeys eulerian = lagrangian x J
+RES = {}
+for frame in FRAMES:
+    for ms in ('disp', 'rg', 'applied'):
+        c = uni.Config(DATANAME='fixture_slab', INTERACTION='1.0_1.0', RUN_ID='fixture_comp', COMP_LEVELS=['0.05', '0.10'],
+                       mode='compression', base_dir=base, VOR_ENABLE=False, STRAIN_FRAME=frame, M_STRAIN=ms)
+        Rf = quiet(uni.load_reference, c)
+        RES[frame, ms] = (c, Rf, [quiet(uni.load_level, c, Rf, l) for l in c.COMP_LEVELS])
+for ms in ('disp', 'rg', 'applied'):
+    for Le, Ll in zip(RES['eulerian', ms][2], RES['lagrangian', ms][2]):
+        assert Le['strain_frame'] == 'eulerian' and Ll['strain_frame'] == 'lagrangian' and Le['eps'] == Ll['eps'] == float(Le['lvl'])
+        assert Le['eps_M_src'] == Ll['eps_M_src']
+        J = 1.0 - Ll['eps_M']
+        assert abs(Le['eps_M'] - Ll['eps_M'] / J) < 1e-6, (ms, Le['eps_M'], Ll['eps_M'])
+        assert abs(Le['dsig_net'] - Ll['dsig_net']) < 1e-12, 'the stress increment must not depend on the frame'
+        pairs = [(Le[k], Ll[k]) for k in ('M_net', 'M_net_abs', 'M_pist', 'M_sys')] + [(Le['K_uni']['K'], Ll['K_uni']['K'])]
+        pairs += [(Le['G'][cmp_]['G'], Ll['G'][cmp_]['G']) for cmp_ in Le['G']]
+        for ve, vl in pairs:
+            assert abs(ve - vl * J) < 1e-5 * max(abs(vl), 1e-3), (ms, Le['lvl'], ve, vl * J)
+        if ms == 'applied':
+            assert abs(Le['eps_M'] - fstrain(float(Le['lvl']), 'eulerian')) < 1e-12 and abs(Ll['eps_M'] - float(Ll['lvl'])) < 1e-12
+        if Le.get('Dc_primary') is not None:                 # the D_c fit is not a function of the frame
+            assert abs(Le['Dc_primary']['Dc'] - Ll['Dc_primary']['Dc']) < 1e-12
+# the fixture is built from M_TRUE in its own frame: the piston M of the 'applied' strain returns it there
+from make_fixtures import M_TRUE
+for frame in FRAMES:
+    for Lx in RES[frame, 'applied'][2]:
+        want = M_TRUE * fstrain(float(Lx['lvl']), FIX) / fstrain(float(Lx['lvl']), frame)
+        assert abs(Lx['dP_pist'] / Lx['eps_M'] - want) < 0.25 * want, (frame, Lx['lvl'], Lx['dP_pist'] / Lx['eps_M'], want)
+# (3) records carry the frame, and a record of the other frame is refused
+rdir = root / 'records_test'
+recs = {}
+for frame in FRAMES:
+    c, Rf, Ls = RES[frame, 'disp']
+    recs[frame] = quiet(uni.save_M_record, c, Rf, Ls, path=rdir / f'M_{frame}.json')
+    assert recs[frame]['STRAIN_FRAME'] == frame and __import__('json').loads((rdir / f'M_{frame}.json').read_text())['STRAIN_FRAME'] == frame
+xs = np.linspace(0.0, 1.5 * max(r['dsig_net'] for r in recs['eulerian']['levels']), 40)
+for key in ('dsig_net', 'dP_pist'):                          # the material-frame curve of the permeation check: frame-free
+    assert np.allclose(uni._record_curve(recs['eulerian'], key)(xs), uni._record_curve(recs['lagrangian'], key)(xs), rtol=1e-6, atol=1e-9), key
+cE = RES['eulerian', 'disp'][0]
+cE.M_RECORD = str(rdir / 'M_lagrangian.json')
+assert not quiet(uni.check_record_frame, cE, uni.load_M_record(cE)), 'a lagrangian record was accepted by an eulerian Config'
+legacy = dict(recs['lagrangian']); legacy.pop('STRAIN_FRAME')
+assert uni.record_frame(legacy) == 'lagrangian' and not quiet(uni.check_record_frame, cE, legacy), 'a record without a frame is lagrangian'
+cE.M_RECORD = str(rdir / 'M_eulerian.json')
+assert quiet(uni.check_record_frame, cE, uni.load_M_record(cE))
+import compare as cmp_mod
+assert cmp_mod.check_frames(dict(kind='compression', cfg=RES['eulerian', 'disp'][0]), dict(kind='compression', cfg=RES['eulerian', 'rg'][0])) == 'eulerian'
+try:
+    cmp_mod.check_frames(dict(kind='compression', cfg=RES['eulerian', 'disp'][0]), dict(kind='compression', cfg=RES['lagrangian', 'disp'][0]))
+    raise SystemExit('decks of two frames were combined')
+except ValueError:
+    pass
+for frame in FRAMES:                                         # every strain figure runs in both frames
+    c, Rf, Ls = RES[frame, 'disp']
+    for f in (uni.fig_strain, uni.fig_M_sweep, uni.fig_stress_strain_sweep, uni.fig_G_sweep, uni.fig_disp_profile_sweep):
+        quiet(f, c, Rf, Ls)
+        plt.close('all')
+    for f in (uni.fig_M, uni.fig_G, uni.fig_disp_profile):
+        quiet(f, c, Rf, Ls[1])
+        plt.close('all')
+    quiet(uni.fig_strain, c, Rf, [Ls[1]])
+    quiet(uni.print_summary, c, Ls)
+    plt.close('all')
+print('strain frames: OK (fixture stresses linear in the', FIX, 'strain)')
+
 print('\n################ permeation (two-piston fixture) ################')
 cfgp = uni.Config(DATANAME='fixture_slab', INTERACTION='1.0_1.0', RUN_ID='fixture_perm', mode='permeation', base_dir=base,
                   P_CAL_MODE='pore')          # the fixture traj has 80 mobile atoms: the Voronoi pass is cheap here
@@ -58,6 +172,12 @@ uni.fig_perm_chempot(cfgp, Rp, P); uni.fig_perm_pore_pressure(cfgp, Rp, P)
 plt.close('all')
 uni.print_perm_summary(cfgp, Rp, P)
 X = uni.perm_reconcile(cfgp, Rp, P)
+for frame in FRAMES:                         # the permeation check against a compression record: same frame only
+    cfgp.M_RECORD = str(rdir / f'M_{frame}.json')
+    Cx = quiet(uni.perm_vs_compression, cfgp, Rp, P)
+    if Cx is not None:
+        assert ('OTHER STRAIN FRAME' in Cx['verdict']) == (frame != cfgp.STRAIN_FRAME), (frame, Cx['verdict'])
+cfgp.M_RECORD = None
 # the fixture's stages: one prescribed flux, dP 0.10 live and 0.12 frozen
 Sv, Sf = P['vctrl'], P['frozen']
 assert Sv is not None and Sv['mode'] == 'velocity' and Sv['primary'] == 'v_measured', 'velocity-controlled stage not read'
@@ -124,68 +244,94 @@ print('\n################ bulk modulus single / sweep (six-plate fixture) ######
 import isotropic as iso
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_fixtures import K_TRUE, B_PI_REF, B_P_REF, B_DC, B_DT, B_DM
+BULK = {}
+for frame in FRAMES:
+    print(f'\n---- STRAIN_FRAME = {frame!r} ----')
+    cfgb = iso.Config(DATANAME='fixture_cube', INTERACTION='1.0_1.0', RUN_ID='fixture_bulk', COMP_LEVELS=['0.05', '0.10'],
+                       base_dir=base, M_REF=0.30, G_REF=0.04, dt_lj=B_DT, VOR_ENABLE=False, STRAIN_FRAME=frame)
+    Rb = iso.load_reference(cfgb)
+    LB = [L for L in (iso.load_level(cfgb, Rb, l) for l in cfgb.COMP_LEVELS) if L is not None]
+    assert len(LB) == 2, 'bulk levels not loaded'
+    assert set(Rb['ax']) == {'x', 'y', 'z'}, 'a profile axis is missing'
+    iso.add_volume_fractions(cfgb, Rb, LB)        # VOR_ENABLE False -> prints the skip note only
+    iso.print_summary(cfgb, LB)
+    assert abs(Rb['Pi_ref'] - B_PI_REF) < 0.003 and abs(Rb['P_ref'] - B_P_REF) < 0.003, 'zero-strain readings not recovered'
+    for L in LB:
+        e_f = fstrain(float(L['lvl']), frame)                       # the level's strain in this frame (the tag is 1 - V/V0)
+        Kx = K_TRUE * fstrain(float(L['lvl']), FIX) / e_f           # the secant the fixture gives in this frame
+        assert L['strain_frame'] == frame and L['eps_nominal'] == float(L['lvl'])
+        assert abs(L['strain']['plate'] - e_f) < 1e-3 * e_f + 1e-6, 'plate strain not recovered'
+        assert abs(L['strain']['plate'] - L['strain']['plate_geo']) < 1e-4, "deck and geometric plate strains disagree"
+        assert L['eps_src'] == 'disp' and 'disp' in L['strain'], 'displacement-profile strain (disp_*_polymer_cum) not used'
+        assert abs(L['strain']['disp'] - e_f) < 2e-3, f"disp-profile volume strain {L['strain']['disp']:.4f} vs built {e_f:.4f}"
+        for a in 'xyz':
+            assert L['disp_fit'][a]['R2'] > 0.99, f'cumulative displacement profile along {a} not linear'
+        for key in ('K_net', 'K_pl'):
+            assert abs(L[key] - Kx) < 0.06 * Kx, f"{key} = {L[key]:.4f} at level {L['lvl']} ({frame}), built from {Kx:.4f}"
+            assert L[key + '_lo'] <= L[key] <= L[key + '_hi']
+        for a in cfgb.AXES:
+            assert abs(L['ax'][a]['K'] - Kx) < 0.10 * Kx, f"K along {a} = {L['ax'][a]['K']:.4f}"
+        assert L['dev_rel'] < 0.2, 'isotropic synthetic stress reads as anisotropic'
+        assert L['wet'] is not None and abs(L['wet']['plat']['P_feed_meas'] - 1.5) < 0.02
+        assert 'Dc' not in L and 'Dc_axis' not in L, 'the compression hold must not produce a D_c any more (2026-10-28)'
+        assert L['U'] is not None and L['Dm'] is not None, 'the unload (_u files) was not loaded / fitted'
+        F = L['Dm']
+        assert F.get('prof_joint') is not None and not F['prof_joint']['at_bound'], 'profile D_m missing / at a bound'
+        assert abs(F['Dm'] - B_DM) < 0.2 * B_DM, f"D_m (joint displacement-profile fit) = {F['Dm']:.4f}, built from {B_DM}"
+        assert F['Dm'] == F['prof_joint']['Dm'] and F['Dm_lo'] <= F['Dm'] <= F['Dm_hi'], 'headline D_m / per-axis range'
+        assert 'edges' not in F and 'volume' not in F and 'stress' not in F, 'the Rg-edge / volume / Pi estimators were removed (2026-11-21)'
+        assert F['consistent'], f"per-axis D_m fits disagree by a factor {F['axis_spread']:.2f} on synthetic data"
+        assert abs(L['kappa'] - F['Dm'] / L['K_net']) < 1e-12 and abs(L['Dc_from_Dm'] - F['Dm'] * 0.30 / L['K_net']) < 1e-12
+        assert abs(L['G_from_MK'] - 0.75 * (0.30 - L['K_net'])) < 1e-12
+    Lb = LB[1]
+    iso.fig_strain(cfgb, Rb, [Lb])
+    for f in (iso.fig_volfrac, iso.fig_total_stress, iso.fig_partial_stress, iso.fig_network_stress, iso.fig_thermo_pressure,
+              iso.fig_osmotic_pressure):
+        f(cfgb, Rb, Lb, axes=cfgb.AXES)
+        plt.close('all')
+    for f in (iso.fig_plates, iso.fig_K, iso.fig_isotropy, iso.fig_Dm, iso.fig_Dm_time, iso.fig_closure, iso.fig_wet_pistons, iso.fig_ratio):
+        assert f(cfgb, Rb, Lb) is not None, f.__name__
+        plt.close('all')
+    iso.fig_strain(cfgb, Rb, LB, stem='sweep_strain_diagnostic')
+    assert iso.fig_anisotropy_run(cfgb, Rb, LB) is not None, 'stress_aniso whole-run figure'
+    assert iso.fig_volfrac_evolution(cfgb, Rb, Lb, key='phi_mf') is not None
+    assert iso.fig_volfrac_evolution(cfgb, Rb, Lb, key='phi_cal') is None      # VOR_ENABLE False here: skipped, not an error
+    assert iso.fig_ratio_sweep(cfgb, Rb, LB) is not None
+    plt.close('all')
+    for f in (iso.fig_volfrac_sweep, iso.fig_total_stress_sweep, iso.fig_partial_stress_sweep, iso.fig_network_stress_sweep,
+              iso.fig_thermo_pressure_sweep, iso.fig_osmotic_pressure_sweep):
+        f(cfgb, Rb, LB, axes=cfgb.AXES)
+        plt.close('all')
+    for f in (iso.fig_plates_sweep, iso.fig_K_sweep, iso.fig_stress_strain_sweep, iso.fig_isotropy_sweep, iso.fig_Dm_sweep, iso.fig_Dm_profiles_sweep, iso.fig_Dm_time_sweep,
+              iso.fig_closure_sweep, iso.fig_wet_pistons_sweep):
+        assert f(cfgb, Rb, LB) is not None, f.__name__
+        plt.close('all')
+    Ks = [K_TRUE * fstrain(float(l), FIX) / fstrain(float(l), frame) for l in cfgb.COMP_LEVELS]    # = K_TRUE in the fixture's frame
+    for key in ('K_small_net', 'K_small_pl'):
+        assert 0.94 * min(Ks) < Rb[key] < 1.06 * max(Ks), f'small-strain slope {key} = {Rb[key]:.4f} ({frame}), secants {Ks}'
+    pngs = {q.name for q in cfgb.PLOT_DIR.glob('*.png')}
+    assert any('_alongx_' in q for q in pngs) and any('_alongy_' in q for q in pngs), 'per-axis figures were not tagged'
+    assert uni._save.__module__ == 'uniaxial', 'the axis context did not restore uniaxial._save'
+    # K_STRAIN = 'rg': the same stress over the network's own strain
+    cfgb.K_STRAIN = 'rg'
+    L2 = iso.load_level(cfgb, Rb, '0.10', verbose=False)
+    e_rg = fstrain(0.095, frame)                 # the fixture's Rg volume is V0 (1 - 0.95 x 0.10)
+    assert abs(L2['eps'] - e_rg) < 0.002 and abs(L2['K_net'] - K_TRUE * fstrain(0.10, FIX) / e_rg) < 0.06 * K_TRUE
+    cfgb.K_STRAIN = 'plate'
+    L3 = iso.load_level(cfgb, Rb, '0.10', verbose=False)
+    assert abs(L3['eps'] - fstrain(0.10, frame)) < 1e-4 and L3['eps_src'] == 'plate'
+    BULK[frame] = LB
+# the two frames on the same files: K(eulerian) = K(lagrangian) x J at every level; D_m does not move
+for Le, Ll in zip(BULK['eulerian'], BULK['lagrangian']):
+    J = 1.0 - Ll['eps']
+    assert abs(1.0 / (1.0 + Le['eps']) - J) < 1e-9, (Le['eps'], Ll['eps'])
+    for key in ('K_net', 'K_pl', 'K_sys', 'K_net_abs'):
+        assert abs(Le[key] - Ll[key] * J) < 1e-9 * max(abs(Ll[key]), 1.0), (key, Le[key], Ll[key] * J)
+    assert abs(Le['Pi_int'] - Ll['Pi_int']) < 1e-12 and abs(Le['Dm']['Dm'] - Ll['Dm']['Dm']) < 1e-12, 'stress and D_m must not depend on the frame'
+    assert abs(Le['kappa'] * Le['K_net'] - Ll['kappa'] * Ll['K_net']) < 1e-12
+# the closure against a uniaxial record of the other frame is refused
 cfgb = iso.Config(DATANAME='fixture_cube', INTERACTION='1.0_1.0', RUN_ID='fixture_bulk', COMP_LEVELS=['0.05', '0.10'],
-                   base_dir=base, M_REF=0.30, G_REF=0.04, dt_lj=B_DT, VOR_ENABLE=False)
-Rb = iso.load_reference(cfgb)
-LB = [L for L in (iso.load_level(cfgb, Rb, l) for l in cfgb.COMP_LEVELS) if L is not None]
-assert len(LB) == 2, 'bulk levels not loaded'
-assert set(Rb['ax']) == {'x', 'y', 'z'}, 'a profile axis is missing'
-iso.add_volume_fractions(cfgb, Rb, LB)        # VOR_ENABLE False -> prints the skip note only
-iso.print_summary(cfgb, LB)
-assert abs(Rb['Pi_ref'] - B_PI_REF) < 0.003 and abs(Rb['P_ref'] - B_P_REF) < 0.003, 'zero-strain readings not recovered'
-for L in LB:
-    assert abs(L['strain']['plate'] - float(L['lvl'])) < 1e-3 * float(L['lvl']) + 1e-6, 'plate strain not recovered'
-    assert abs(L['strain']['plate'] - L['strain']['plate_geo']) < 1e-4, "deck and geometric plate strains disagree"
-    assert L['eps_src'] == 'disp' and 'disp' in L['strain'], 'displacement-profile strain (disp_*_polymer_cum) not used'
-    assert abs(L['strain']['disp'] - float(L['lvl'])) < 2e-3, f"disp-profile eps_vol {L['strain']['disp']:.4f} vs built {L['lvl']}"
-    for a in 'xyz':
-        assert L['disp_fit'][a]['R2'] > 0.99, f'cumulative displacement profile along {a} not linear'
-    for key in ('K_net', 'K_pl'):
-        assert abs(L[key] - K_TRUE) < 0.06 * K_TRUE, f"{key} = {L[key]:.4f} at eps_vol {L['lvl']}, built from {K_TRUE}"
-        assert L[key + '_lo'] <= L[key] <= L[key + '_hi']
-    for a in cfgb.AXES:
-        assert abs(L['ax'][a]['K'] - K_TRUE) < 0.10 * K_TRUE, f"K along {a} = {L['ax'][a]['K']:.4f}"
-    assert L['dev_rel'] < 0.2, 'isotropic synthetic stress reads as anisotropic'
-    assert L['wet'] is not None and abs(L['wet']['plat']['P_feed_meas'] - 1.5) < 0.02
-    assert 'Dc' not in L and 'Dc_axis' not in L, 'the compression hold must not produce a D_c any more (2026-10-28)'
-    assert L['U'] is not None and L['Dm'] is not None, 'the unload (_u files) was not loaded / fitted'
-    F = L['Dm']
-    assert F.get('prof_joint') is not None and not F['prof_joint']['at_bound'], 'profile D_m missing / at a bound'
-    assert abs(F['Dm'] - B_DM) < 0.2 * B_DM, f"D_m (joint displacement-profile fit) = {F['Dm']:.4f}, built from {B_DM}"
-    assert F['Dm'] == F['prof_joint']['Dm'] and F['Dm_lo'] <= F['Dm'] <= F['Dm_hi'], 'headline D_m / per-axis range'
-    assert 'edges' not in F and 'volume' not in F and 'stress' not in F, 'the Rg-edge / volume / Pi estimators were removed (2026-11-21)'
-    assert F['consistent'], f"per-axis D_m fits disagree by a factor {F['axis_spread']:.2f} on synthetic data"
-    assert abs(L['kappa'] - F['Dm'] / L['K_net']) < 1e-12 and abs(L['Dc_from_Dm'] - F['Dm'] * 0.30 / L['K_net']) < 1e-12
-    assert abs(L['G_from_MK'] - 0.75 * (0.30 - L['K_net'])) < 1e-12
-Lb = LB[1]
-iso.fig_strain(cfgb, Rb, [Lb])
-for f in (iso.fig_volfrac, iso.fig_total_stress, iso.fig_partial_stress, iso.fig_network_stress, iso.fig_thermo_pressure,
-          iso.fig_osmotic_pressure):
-    f(cfgb, Rb, Lb, axes=cfgb.AXES)
-    plt.close('all')
-for f in (iso.fig_plates, iso.fig_K, iso.fig_isotropy, iso.fig_Dm, iso.fig_Dm_time, iso.fig_closure, iso.fig_wet_pistons, iso.fig_ratio):
-    assert f(cfgb, Rb, Lb) is not None, f.__name__
-    plt.close('all')
-iso.fig_strain(cfgb, Rb, LB, stem='sweep_strain_diagnostic')
-assert iso.fig_anisotropy_run(cfgb, Rb, LB) is not None, 'stress_aniso whole-run figure'
-assert iso.fig_volfrac_evolution(cfgb, Rb, Lb, key='phi_mf') is not None
-assert iso.fig_volfrac_evolution(cfgb, Rb, Lb, key='phi_cal') is None      # VOR_ENABLE False here: skipped, not an error
-assert iso.fig_ratio_sweep(cfgb, Rb, LB) is not None
+                   base_dir=base, dt_lj=B_DT, VOR_ENABLE=False, STRAIN_FRAME='eulerian', M_RECORD=str(rdir / 'M_lagrangian.json'))
+assert quiet(iso.fig_closure_sweep, cfgb, Rb, BULK['eulerian']) is None, 'isotropic closure accepted a uniaxial record of the other frame'
 plt.close('all')
-for f in (iso.fig_volfrac_sweep, iso.fig_total_stress_sweep, iso.fig_partial_stress_sweep, iso.fig_network_stress_sweep,
-          iso.fig_thermo_pressure_sweep, iso.fig_osmotic_pressure_sweep):
-    f(cfgb, Rb, LB, axes=cfgb.AXES)
-    plt.close('all')
-for f in (iso.fig_plates_sweep, iso.fig_K_sweep, iso.fig_stress_strain_sweep, iso.fig_isotropy_sweep, iso.fig_Dm_sweep, iso.fig_Dm_profiles_sweep, iso.fig_Dm_time_sweep,
-          iso.fig_closure_sweep, iso.fig_wet_pistons_sweep):
-    assert f(cfgb, Rb, LB) is not None, f.__name__
-    plt.close('all')
-assert abs(Rb['K_small_net'] - K_TRUE) < 0.06 * K_TRUE and abs(Rb['K_small_pl'] - K_TRUE) < 0.06 * K_TRUE, 'small-strain slopes'
-pngs = {q.name for q in cfgb.PLOT_DIR.glob('*.png')}
-assert any('_alongx_' in q for q in pngs) and any('_alongy_' in q for q in pngs), 'per-axis figures were not tagged'
-assert uni._save.__module__ == 'uniaxial', 'the axis context did not restore uniaxial._save'
-# K_STRAIN = 'rg': the same stress over the network's own strain
-cfgb.K_STRAIN = 'rg'
-L2 = iso.load_level(cfgb, Rb, '0.10', verbose=False)
-assert abs(L2['eps'] - 0.095) < 0.002 and abs(L2['K_net'] - K_TRUE * 0.10 / 0.095) < 0.06 * K_TRUE
 print('\nLIB HEADLESS TEST: OK')

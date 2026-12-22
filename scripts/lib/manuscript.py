@@ -597,6 +597,8 @@ def moduli(decks, g_record=None, g_key='net', verbose=True):
     import isotropic as iso
     out = {}
     sw, io_ = decks.get('sweep'), decks.get('iso_sweep')
+    import compare
+    compare.check_frames(sw, io_)                       # M and K must be formed with strains of the same frame (2026-12-21)
     if sw is not None:
         F = uni.M_small_fit(sw['cfg'], sw['levels'])
         out['M'] = dict(v=F['M'], lo=F['lo'], hi=F['hi'], half=F['half'], fit=F, dataname=sw['cfg'].DATANAME,
@@ -604,7 +606,7 @@ def moduli(decks, g_record=None, g_key='net', verbose=True):
     if io_ is not None:
         F = iso.K_small_fit(io_['cfg'], io_['R'], io_['levels'])
         out['K'] = dict(v=F['K'], lo=F['lo'], hi=F['hi'], half=F['half'], fit=F, dataname=io_['cfg'].DATANAME,
-                        src=f"{io_['cfg'].RUN_ID}, {F['n']} points, eps_vol {F['e_lo']:.3f}-{F['e_hi']:.3f}")
+                        src=f"{io_['cfg'].RUN_ID}, {F['n']} points, {iso.VOL_TXT[uni.strain_frame(io_['cfg'])]} {F['e_lo']:.3f}-{F['e_hi']:.3f}")
     base = next((d['cfg'].base_dir for d in decks.values() if hasattr(d.get('cfg'), 'base_dir')), None)
     p = Path(g_record) if g_record else (Path(base) / 'raw_data' / 'simple_shear' / 'G_record_latest.json' if base else None)
     if p is not None and p.exists():
