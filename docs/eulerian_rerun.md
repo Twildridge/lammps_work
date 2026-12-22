@@ -146,3 +146,78 @@ Unchanged quoted numbers: the preload 0.0096, D_c 0.123 (0.114 to 0.145) and 0.1
 - `chain_length_comparison.ipynb` ran, but only the N = 5 compression run is in `flow_data_local/`; N = 10, 15, 20 and 30 print "no compression level loaded". Nothing was downloaded.
 - `calibration_analysis.ipynb`, `data_file_generator.ipynb` and `slab_two_pistons_periodic.ipynb` do not import the changed code.
 - Record files of runs that were not rerun (the lattice and rot45 gels) have no `STRAIN_FRAME` key and are read as Lagrangian; an Eulerian Config refuses them until their notebook is rerun.
+
+## Zero-strain limit (added 2026-12-22)
+
+The through-origin small-strain slopes above depend on the frame because the secants rise with strain. The sweep notebooks now also extrapolate the secants of the first three levels to zero strain (`zero_strain_fit`, described in `docs/analysis.md`). The interval is the noise of the fit, widened to contain the same fit in the Lagrangian frame and with four levels.
+
+| quantity | through-origin slope, Lagrangian | through-origin slope, Eulerian | zero-strain limit | same fit, Lagrangian frame | same fit, 4 levels |
+|---|---|---|---|---|---|
+| M_network | 0.2293 | 0.1959 | 0.173 [0.142, 0.205] | 0.165 | 0.174 |
+| M_piston | 0.2362 | 0.2017 | 0.188 [0.155, 0.220] | 0.181 | 0.184 |
+| K_network | 0.1712 | 0.1474 | 0.133 [0.085, 0.181] | 0.126 | 0.125 |
+| K_plates | 0.175 | 0.151 | 0.137 [0.101, 0.172] | 0.130 | 0.127 |
+
+The lowest level is at 8 % (uniaxial) and 10 % (isotropic) strain, so the limit is an extrapolation; its interval is two to three times wider than that of the through-origin slope. The values in this table are from the Eulerian frame; the Hencky section below has the current ones.
+
+## Hencky strain (2026-12-22)
+
+The default `STRAIN_FRAME` is now `'hencky'`: −ln λ_z = ln(L₀/L) for uniaxial compression and −ln J = ln(V₀/V) for isotropic compression. Its local slope is the modulus at the compressed state with no factor of J, and its secant is the average of that modulus over the path in ln J (`docs/analysis.md`). Eulerian = the values of the rerun above. Hencky = the same notebooks rerun in place on 2026-12-22 (sync off, no download).
+
+Checks: at every level of the four compression runs the stress increments, D_c and D_m are identical to the Eulerian run, the strain equals −ln J with J from the Eulerian strain, and each secant (M_network, M_piston, G_xx, G_yy, K of the uniaxial hold, K_network, K_plates, δ) equals the Eulerian one times the strain ratio; worst relative miss 3 × 10⁻¹⁵ over 90 values. `lib_headless_test.py` passes on fixtures built in each of the three frames.
+
+### Uniaxial sweep (random_10b_wide_comp_sweep_1)
+
+| level | J | strain 1/J − 1 → −ln J | M_network | M_piston | G_xx | K (uniaxial hold) |
+|---|---|---|---|---|---|---|
+| 0.10 | 0.9233 | 0.0830 → 0.0798 | 0.1899 [0.1677, 0.2121] → 0.1977 [0.1746, 0.2207] | 0.2008 [0.1864, 0.2152] → 0.2091 [0.1942, 0.2239] | 0.0443 → 0.0461 | 0.1298 → 0.1351 |
+| 0.15 | 0.8777 | 0.1393 → 0.1304 | 0.1857 [0.1640, 0.1990] → 0.1984 [0.1753, 0.2124] | 0.1916 [0.1747, 0.2002] → 0.2047 [0.1868, 0.2136] | 0.0424 → 0.0453 | 0.1291 → 0.1379 |
+| 0.20 | 0.8290 | 0.2063 → 0.1875 | 0.2015 [0.1934, 0.2096] → 0.2216 [0.2128, 0.2304] | 0.2064 [0.2017, 0.2112] → 0.2271 [0.2219, 0.2322] | 0.0416 → 0.0457 | 0.1467 → 0.1613 |
+| 0.30 | 0.7311 | 0.3679 → 0.3132 | 0.2212 [0.2093, 0.2322] → 0.2597 [0.2459, 0.2725] | 0.2243 [0.2178, 0.2299] → 0.2634 [0.2561, 0.2697] | 0.0375 → 0.0440 | 0.1710 → 0.2009 |
+| 0.40 | 0.6303 | 0.5866 → 0.4616 | 0.2767 [0.2674, 0.2856] → 0.3517 [0.3399, 0.3629] | 0.2802 [0.2763, 0.2838] → 0.3561 [0.3514, 0.3604] | 0.0351 → 0.0446 | 0.2299 → 0.2922 |
+
+G from the lateral stress of the compression hold is constant across the sweep in the Hencky frame (0.044 to 0.046) and equals G from simple shear, 0.0458 [0.0365, 0.0551]. In the Eulerian frame it fell with strain and in the Lagrangian frame it rose.
+
+### Isotropic sweep (random_10b_cube10_iso_sweep_2)
+
+| level | J | volume strain 1/J − 1 → −ln J | K_network | K_plates |
+|---|---|---|---|---|
+| 0.1426 | 0.9131 | 0.0952 → 0.0909 | 0.1353 [0.1241, 0.1465] → 0.1416 [0.1300, 0.1533] | 0.1408 [0.1345, 0.1471] → 0.1474 [0.1410, 0.1538] |
+| 0.1826 | 0.8872 | 0.1271 → 0.1197 | 0.1521 [0.1419, 0.1622] → 0.1615 [0.1508, 0.1723] | 0.1541 [0.1480, 0.1603] → 0.1637 [0.1573, 0.1701] |
+| 0.2213 | 0.8519 | 0.1738 → 0.1603 | 0.1458 [0.1372, 0.1543] → 0.1581 [0.1490, 0.1672] | 0.1500 [0.1451, 0.1548] → 0.1627 [0.1576, 0.1677] |
+| 0.271 | 0.8129 | 0.2302 → 0.2072 | 0.1598 [0.1544, 0.1653] → 0.1776 [0.1716, 0.1835] | 0.1646 [0.1618, 0.1674] → 0.1829 [0.1800, 0.1857] |
+| 0.3859 | 0.7097 | 0.4091 → 0.3430 | 0.1956 [0.1914, 0.1994] → 0.2333 [0.2284, 0.2378] | 0.2049 [0.2026, 0.2068] → 0.2444 [0.2420, 0.2464] |
+
+### Single runs (level 0.10)
+
+| quantity | Eulerian → Hencky |
+|---|---|
+| uniaxial strain | 0.0838 → 0.0805 |
+| M_network | 0.1816 [0.1633, 0.1999] → 0.1891 [0.1700, 0.2081] |
+| M_piston | 0.1906 [0.1793, 0.2019] → 0.1985 [0.1867, 0.2102] |
+| G_xx, G_yy | 0.0431, 0.0438 → 0.0449, 0.0456 |
+| isotropic volume strain | 0.0664 → 0.0643 |
+| K_network | 0.1122 [0.0965, 0.1278] → 0.1159 [0.0997, 0.1320] |
+| K_plates | 0.1201 [0.1143, 0.1258] → 0.1240 [0.1182, 0.1298] |
+
+### Zero-strain moduli and small-strain slopes
+
+| quantity | through-origin slope: Lagrangian, Eulerian, Hencky | zero-strain value, Hencky | same fit: Eulerian, Lagrangian, 4 levels |
+|---|---|---|---|
+| M_network | 0.229, 0.196, 0.212 | 0.170 [0.135, 0.205] | 0.173, 0.165, 0.166 |
+| M_piston | 0.236, 0.202, 0.219 | 0.186 [0.149, 0.222] | 0.188, 0.181, 0.176 |
+| K_network | 0.171, 0.147, 0.159 | 0.130 [0.077, 0.183] | 0.133, 0.126, 0.121 |
+| K_plates | 0.175, 0.151, 0.163 | 0.134 [0.096, 0.173] | 0.137, 0.130, 0.123 |
+
+The zero-strain value is the quoted small-strain modulus. Pane (b) of the sweep modulus figures draws it at zero strain with the per-level secants, the fitted secant (dotted) and the local slope of the fit (dashed).
+
+### What uses which M
+
+- `M_REF` in `isotropic_compression_sweep.ipynb` and `manuscript_figures.ipynb` is now M₀ = 0.170 [0.135, 0.205]. The isotropic sweep's printed per-level G = ¾(M_REF − K) and D_c = (M_REF/K) D_m combine this zero-strain M with a finite-strain K, so they are not meaningful beyond the lowest level (G comes out between 0.02 and −0.05). The drawn closure uses the uniaxial record at equal volume strain and is not affected.
+- The guides of manuscript figure 1 still use the through-origin slopes of the two sweeps (`ms.moduli`): (4/3)G/M = 0.29 ± 0.06, 1 − K/M = 0.25 ± 0.12, closure M − K − 4G/3 = −0.008 ± 0.030. With the zero-strain values they would be 0.36, 0.24 and −0.02.
+- `perm_plan` takes ΔP = 0.24 M with M the record's zero-strain `M_zero_net` (0.170, so ΔP = 0.041) and falls back to the through-origin slope `M_small_net` when a record has no zero-strain value. With the slope it was 0.047 in the Eulerian frame (0.196) and would be 0.051 in the Hencky frame (0.212).
+- The permeation check against the compression record is unchanged: deformation 0.859 × the prediction.
+
+### Methods notes
+
+`citation_notes_methods.html` was edited on 2026-12-22: Hencky column in the 6.1f table, new subsection 6.1h (strain used, zero-strain moduli, strain dependence), δ in 6.1g 0.010 → 0.009, section 8 (compression M at J = 0.90 and 0.85 now 0.198 and 0.198; the strain-convention item closed; a new item for sweeps with small-strain levels). Copies from before each edit are next to it (`..._before_hencky_2026-12-22.html`, `..._before_hencky_default_2026-12-22.html`).

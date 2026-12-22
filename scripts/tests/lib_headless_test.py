@@ -17,12 +17,12 @@ plt.show = lambda *a, **k: None
 import io, contextlib
 root = Path(sys.argv[1])
 FIX = (root / 'fixture_frame.txt').read_text().strip() if (root / 'fixture_frame.txt').exists() else 'lagrangian'
-FRAMES = ('eulerian', 'lagrangian')
+FRAMES = ('hencky', 'eulerian', 'lagrangian')
 
 
 def fstrain(e, frame):
     """the reference-size strain 1 - V/V0 (a level tag) as the compression-positive strain of `frame`"""
-    return e / (1.0 - e) if frame == 'eulerian' else e
+    return e / (1.0 - e) if frame == 'eulerian' else -np.log1p(-e) if frame == 'hencky' else e
 
 
 def quiet(f, *a, **k):
@@ -60,7 +60,7 @@ uni.fig_strain(cfg, R, LEVELS, stem='sweep_strain_diagnostic')
 assert L['wet'] is not None and 'P_feed_meas' in L['wet']['plat']
 
 print('\n################ strain frames: unit checks + the compression fixture in both frames ################')
-assert cfg.STRAIN_FRAME == 'eulerian', 'the default frame must be eulerian'
+assert cfg.STRAIN_FRAME == 'hencky', 'the default frame must be hencky'
 # (1) uni._fit_disp_line: a uniform compression J, binned by the reference and by the current position
 Jt = 0.85
 Zr = np.arange(0.5, 60.0, 1.0)                              # reference positions: u = (J - 1)(Z - Z0)
@@ -69,7 +69,7 @@ nat = np.full(len(Zr), 1.0e4)                              # well above cfg.Ncou
 noise = np.random.default_rng(3).normal(0, 0.01, (6, len(Zr)))
 uL, uE = (Jt - 1.0) * (Zr - 5.0), (1.0 - 1.0 / Jt) * (zc_ - 5.0)
 halves = {}
-for frame, want in (('eulerian', 1.0 / Jt - 1.0), ('lagrangian', 1.0 - Jt)):
+for frame, want in (('eulerian', 1.0 / Jt - 1.0), ('lagrangian', 1.0 - Jt), ('hencky', -np.log(Jt))):
     cfg.STRAIN_FRAME = frame
     a = uni._fit_disp_line(cfg, Zr, uL, nat, 'lagrangian', uL + noise)
     b = uni._fit_disp_line(cfg, zc_, uE, nat[:len(zc_)], 'eulerian', uE + noise[:, :len(zc_)])
@@ -80,8 +80,12 @@ for frame, want in (('eulerian', 1.0 / Jt - 1.0), ('lagrangian', 1.0 - Jt)):
 # the half-widths go through the same conversion: d(1/J - 1) = d(1 - J) / J^2
 assert abs(halves['eulerian'][0] / halves['lagrangian'][0] * Jt ** 2 - 1.0) < 0.02, halves
 assert abs(halves['eulerian'][1] / halves['lagrangian'][1] * Jt ** 2 - 1.0) < 0.02, halves
+# d(-ln J) = d(1 - J) / J
+assert abs(halves['hencky'][0] / halves['lagrangian'][0] * Jt - 1.0) < 0.02 and abs(halves['hencky'][1] / halves['lagrangian'][1] * Jt - 1.0) < 0.02, halves
 cfg.STRAIN_FRAME = 'eulerian'
 assert abs(uni.to_frame(cfg, 0.2) - 0.25) < 1e-12 and uni.record_frame({}) == 'lagrangian'
+cfg.STRAIN_FRAME = 'hencky'
+assert abs(uni.to_frame(cfg, 0.2) + np.log(0.8)) < 1e-12 and abs(uni.to_lagrangian('hencky', -np.log(0.8)) - 0.2) < 1e-12
 try:
     uni.Config(DATANAME='fixture_slab', INTERACTION='1.0_1.0', RUN_ID='fixture_comp', COMP_LEVELS=['0.05'], mode='compression', base_dir=base, STRAIN_FRAME='total')
     raise SystemExit('an unknown STRAIN_FRAME was accepted')
@@ -106,6 +110,12 @@ for ms in ('disp', 'rg', 'applied'):
         pairs += [(Le['G'][cmp_]['G'], Ll['G'][cmp_]['G']) for cmp_ in Le['G']]
         for ve, vl in pairs:
             assert abs(ve - vl * J) < 1e-5 * max(abs(vl), 1e-3), (ms, Le['lvl'], ve, vl * J)
+        Lh = RES['hencky', ms][2][RES['lagrangian', ms][2].index(Ll)]      # secant(hencky) = secant(lagrangian) x (1 - J)/(-ln J)
+        assert Lh['strain_frame'] == 'hencky' and abs(Lh['eps_M'] + np.log(J)) < 1e-6 and Ll['eps_M'] < Lh['eps_M'] < Le['eps_M']
+        fH = (1.0 - J) / (-np.log(J))
+        for vh, vl in [(Lh[k], Ll[k]) for k in ('M_net', 'M_pist', 'M_sys')] + [(Lh['K_uni']['K'], Ll['K_uni']['K'])] + [(Lh['G'][c_]['G'], Ll['G'][c_]['G']) for c_ in Lh['G']]:
+            assert abs(vh - vl * fH) < 1e-5 * max(abs(vl), 1e-3), (ms, Lh['lvl'], vh, vl * fH)
+        assert abs(Lh['dsig_net'] - Ll['dsig_net']) < 1e-12
         if ms == 'applied':
             assert abs(Le['eps_M'] - fstrain(float(Le['lvl']), 'eulerian')) < 1e-12 and abs(Ll['eps_M'] - float(Ll['lvl'])) < 1e-12
         if Le.get('Dc_primary') is not None:                 # the D_c fit is not a function of the frame
@@ -151,6 +161,21 @@ for frame in FRAMES:                                         # every strain figu
     quiet(uni.fig_strain, c, Rf, [Ls[1]])
     quiet(uni.print_summary, c, Ls)
     plt.close('all')
+# (4) zero-strain limit (uni.zero_strain_fit): stress = m0 e + c e^2 in one frame returns m0 exactly in that frame and
+#     close to it in the other; the interval contains both; fewer than 3 levels -> no fit
+ez = np.array([0.08, 0.14, 0.21, 0.37]); m0_true, c_true = 0.17, 0.15
+dz = m0_true * ez + c_true * ez ** 2
+Fz = uni.zero_strain_fit(ez, dz, 0.02 * dz, 'eulerian', n_fit=3)
+assert abs(Fz['m0'] - m0_true) < 1e-9 and abs(Fz['c'] - c_true) < 1e-8 and Fz['lo'] < m0_true < Fz['hi'] and Fz['chi2r'] < 1e-9
+assert set(Fz['choices']) == {'lagrangian frame', 'hencky frame', '4 levels'} and abs(Fz['choices']['4 levels'] - m0_true) < 1e-9
+assert abs(Fz['choices']['lagrangian frame'] - m0_true) < 0.02 and Fz['lo'] <= Fz['choices']['lagrangian frame'] <= Fz['hi']
+Fl = uni.zero_strain_fit(ez / (1 + ez), dz, 0.02 * dz, 'lagrangian', n_fit=3)
+assert abs(Fl['m0'] - Fz['choices']['lagrangian frame']) < 1e-12 and abs(Fl['choices']['eulerian frame'] - m0_true) < 1e-9
+assert uni.zero_strain_fit(ez[:2], dz[:2], 0.02 * dz[:2], 'eulerian') is None
+Fh = uni.zero_strain_fit(np.log1p(ez), dz, 0.02 * dz, 'hencky', n_fit=3)
+assert abs(Fh['m0'] - Fz['choices']['hencky frame']) < 1e-12 and Fz['choices']['lagrangian frame'] < Fh['m0'] < m0_true + 1e-9
+assert uni.M_zero_fit(RES['eulerian', 'disp'][0], RES['eulerian', 'disp'][2]) is None, 'two levels cannot give a zero-strain limit'
+assert 'M_zero_net' not in recs['eulerian']
 print('strain frames: OK (fixture stresses linear in the', FIX, 'strain)')
 
 print('\n################ permeation (two-piston fixture) ################')
@@ -329,6 +354,10 @@ for Le, Ll in zip(BULK['eulerian'], BULK['lagrangian']):
         assert abs(Le[key] - Ll[key] * J) < 1e-9 * max(abs(Ll[key]), 1.0), (key, Le[key], Ll[key] * J)
     assert abs(Le['Pi_int'] - Ll['Pi_int']) < 1e-12 and abs(Le['Dm']['Dm'] - Ll['Dm']['Dm']) < 1e-12, 'stress and D_m must not depend on the frame'
     assert abs(Le['kappa'] * Le['K_net'] - Ll['kappa'] * Ll['K_net']) < 1e-12
+    Lh = BULK['hencky'][BULK['lagrangian'].index(Ll)]
+    assert abs(Lh['eps'] + np.log(J)) < 1e-9 and abs(Lh['Pi_int'] - Ll['Pi_int']) < 1e-12, (Lh['eps'], J)
+    for key in ('K_net', 'K_pl', 'K_sys', 'K_net_abs'):
+        assert abs(Lh[key] - Ll[key] * (1.0 - J) / (-np.log(J))) < 1e-9 * max(abs(Ll[key]), 1.0), (key, Lh[key])
 # the closure against a uniaxial record of the other frame is refused
 cfgb = iso.Config(DATANAME='fixture_cube', INTERACTION='1.0_1.0', RUN_ID='fixture_bulk', COMP_LEVELS=['0.05', '0.10'],
                    base_dir=base, dt_lj=B_DT, VOR_ENABLE=False, STRAIN_FRAME='eulerian', M_RECORD=str(rdir / 'M_lagrangian.json'))

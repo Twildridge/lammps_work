@@ -12,7 +12,11 @@ live permeation run of the same data file measured.
 Standard library only: it runs on the cluster's system python.
 
 Rules (edit the constants below, nothing else holds them):
-  dP        = 2 EPS_FEED M           feed-face network strain eps_F = dP/(2M); M = network M of the record
+  dP        = 2 EPS_FEED M           feed-face network strain eps_F = dP/(2M); M = the record's zero-strain network
+                                     modulus M_zero_net (quadratic fit of the sweep's first levels, 2026-12-22),
+                                     which is what the linear relation eps_F = dP/(2M) calls for.  A record
+                                     without it (a single level, or one written before that date) gives its
+                                     small-strain slope M_small_net, and the plan says which was used.
   NSTEPS    = N_TAU1 tau_1 / dt      tau_1 = L0^2/(pi^2 D_c), D_c = unload (re-swelling) profile fit;
                                      rounded up to STEP_ROUND
   2v / 2d   = STAGE_STEPS each, cut equally (not below STAGE_MIN) until the feed piston's travel, times
@@ -102,7 +106,8 @@ def load_perm_record(dataname):
 def plan(rec, perm=None):
     """dict of the planned settings from a compression record; raises ValueError when a field is missing.
     perm: a permeation record (dict), None = the one stored for rec['dataname'] if any, False = the model."""
-    need = ('M_small_net', 'Dc_unload', 'L0', 'feed_thickness')
+    m_key = 'M_zero_net' if isinstance(rec.get('M_zero_net'), (int, float)) and rec['M_zero_net'] > 0 else 'M_small_net'
+    need = (m_key, 'Dc_unload', 'L0', 'feed_thickness')
     missing = [k for k in need if not isinstance(rec.get(k), (int, float)) or not rec[k] > 0]
     if missing:
         raise ValueError('record lacks ' + ', '.join(missing))
@@ -133,7 +138,7 @@ def plan(rec, perm=None):
     stage = STAGE_STEPS
     while stage > STAGE_MIN and travel(stage) > room:
         stage -= STEP_ROUND
-    return dict(dP=dP, eps_F=dP / (2 * M), M=M, Dc=Dc, L0=L0, tau1=tau1, nsteps=nsteps, n_tau1=nsteps * dt / tau1,
+    return dict(dP=dP, eps_F=dP / (2 * M), M=M, M_src=m_key, frame=rec.get('STRAIN_FRAME', 'lagrangian'), Dc=Dc, L0=L0, tau1=tau1, nsteps=nsteps, n_tau1=nsteps * dt / tau1,
                 q=q, q_model=q_model, stage=stage, travel=travel(stage), room=room, fits=travel(stage) <= room,
                 basis='measured' if perm else 'model', perm=perm or None, drive=drive, frozen_gap=frozen_gap, dt=dt,
                 run_id=rec.get('run_id', '?'), saved=rec.get('saved', '?'))
@@ -142,7 +147,7 @@ def plan(rec, perm=None):
 def describe(P):
     """The plan as the lines the batch prints."""
     lines = [f">>> permeation plan from compression run {P['run_id']} (record saved {P['saved']}):",
-             f"    M = {P['M']:.4f}, unload D_c = {P['Dc']:.4f}, L0 = {P['L0']:.2f}  ->  tau_1 = {P['tau1']:.0f} tau",
+             f"    M = {P['M']:.4f} ({'zero-strain limit' if P['M_src'] == 'M_zero_net' else 'small-strain slope'} {P['M_src']}, {P['frame']} strain), unload D_c = {P['Dc']:.4f}, L0 = {P['L0']:.2f}  ->  tau_1 = {P['tau1']:.0f} tau",
              f"    DP_PISTON = {P['dP']:g}  (eps_F = dP/(2M) = {P['eps_F']:.3f})",
              f"    NSTEPS = {P['nsteps']}  ({P['n_tau1']:.2f} tau_1)",
              f"    VCTRL_STEPS = FROZEN_STEPS = {P['stage']}"

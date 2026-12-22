@@ -34,14 +34,15 @@ from pathlib import Path
 
 rng = np.random.default_rng(7)
 FRAME = os.environ.get('FIXTURE_STRAIN_FRAME', 'eulerian')     # the frame in which the synthetic stresses are linear
-assert FRAME in ('eulerian', 'lagrangian'), f'FIXTURE_STRAIN_FRAME must be eulerian or lagrangian (got {FRAME!r})'
+assert FRAME in ('eulerian', 'lagrangian', 'hencky'), f'FIXTURE_STRAIN_FRAME must be eulerian, lagrangian or hencky (got {FRAME!r})'
 M_TRUE, M_LAT = 0.30, 0.12                 # two-piston compression: sigma'_zz and sigma'_xx,yy per unit strain of FRAME
 
 
 def fstrain(e, frame=None):
     """A reference-size strain (1 - L/L0 or 1 - V/V0 = 1 - J) as the compression-positive strain of `frame`
     (default FRAME): e/(1 - e) = 1/J - 1 for 'eulerian', e for 'lagrangian'."""
-    return e / (1.0 - e) if (frame or FRAME) == 'eulerian' else e
+    f = frame or FRAME
+    return e / (1.0 - e) if f == 'eulerian' else -np.log1p(-e) if f == 'hencky' else e
 
 
 DATANAME = 'fixture_slab'

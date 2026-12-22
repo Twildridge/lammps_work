@@ -29,7 +29,8 @@ the compression notebooks estimate M:
     M_STRAIN in the compression notebooks): the interior slope of the steady CUMULATIVE
     displacement profile u_a(a) of each axis (disp_*_polymer_cum, written by decks since
     2026-10-05), falling back to 'rg' then 'plate' when the files are missing.  cfg.STRAIN_FRAME
-    (2026-12-21, see lib/uniaxial.py) sets the frame of every strain here: 'eulerian' (default)
+    (2026-12-21, see lib/uniaxial.py) sets the frame of every strain here: 'hencky' (default since 2026-12-22) eps_a =
+    ln(1 - s) and the volume strain -ln J = sum of the three (plates, Rg, BB: ln(V0/V)); 'eulerian'
     eps_a = -s, the slope against the CURRENT position, and the volume strain 1/J - 1 =
     prod(1 - s_a) - 1 (plates, Rg, BB: V0/V - 1); 'lagrangian' eps_a = -s/(1-s) and 1 - J =
     1 - prod(1 - eps_a) (1 - V/V0), the numbers computed before that date.  K(eulerian) =
@@ -505,8 +506,9 @@ def load_reference(cfg, verbose=True):
 # ===========================================================================
 #  4. ONE STRAIN LEVEL
 # ===========================================================================
-VOL_TXT = {'lagrangian': 'eps_vol = 1 - J', 'eulerian': '1/J - 1'}
-VOL_TEX = {'lagrangian': r'\varepsilon_{vol}', 'eulerian': r'1/J-1'}
+VOL_TXT = {'lagrangian': 'eps_vol = 1 - J', 'eulerian': '1/J - 1', 'hencky': '-ln J'}
+VOL_TEX = {'lagrangian': r'\varepsilon_{vol}', 'eulerian': r'1/J-1', 'hencky': r'-\ln J'}
+VOL_COL = {'lagrangian': 'eps_vol', 'eulerian': '1/J-1', 'hencky': '-ln J'}
 
 
 def _vf(cfg, s):
@@ -514,8 +516,9 @@ def _vf(cfg, s):
     '/\\varepsilon') in cfg.STRAIN_FRAME: unchanged for 'lagrangian'; '1/J-1' and '/(1/J-1)' for 'eulerian'."""
     if uni.strain_frame(cfg) == 'lagrangian':
         return s
-    s = re.sub(r'/\\varepsilon(_\{vol\})?(?![_A-Za-z])', lambda m: '/(1/J-1)', s)
-    return re.sub(r'\\varepsilon_\{vol\}', lambda m: '1/J-1', s)
+    v = VOL_TEX[uni.strain_frame(cfg)]
+    s = re.sub(r'/\\varepsilon(_\{vol\})?(?![_A-Za-z])', lambda m: '/(' + v + ')', s)
+    return re.sub(r'\\varepsilon_\{vol\}', lambda m: v, s)
 
 
 def fit_disp_profile(cfg, L, axis, lvl):
@@ -564,6 +567,8 @@ def fit_disp_profile(cfg, L, axis, lvl):
     half_s = max(half_lsq, half_frames)
     if uni.strain_frame(cfg) == 'eulerian':           # the slope against the current position IS the strain (2026-12-21)
         eps, deps = -slope, half_s
+    elif uni.strain_frame(cfg) == 'hencky':           # -ln J_a = ln(1 - s)
+        eps, deps = np.log1p(-slope), half_s / (1.0 - slope)
     else:                                             # Eulerian slope -> the reference-position (Lagrangian) strain
         eps = -slope / (1.0 - slope)
         deps = half_s / (1.0 - slope) ** 2
@@ -627,6 +632,9 @@ def load_level(cfg, R, lvl, verbose=True):
             L['strain']['disp'] = float(np.prod([1.0 + L['eps_lin_disp'][a] for a in 'xyz'])) - 1.0
             L['strain']['disp_half'] = float((1.0 + L['strain']['disp']) * np.sqrt(sum(
                 (L['disp_fit'][a]['half'] / (1.0 + L['eps_lin_disp'][a])) ** 2 for a in 'xyz')))
+        elif frame == 'hencky':                           # eps_a = -ln J_a:  -ln J = sum of the three
+            L['strain']['disp'] = float(sum(L['eps_lin_disp'][a] for a in 'xyz'))
+            L['strain']['disp_half'] = float(np.sqrt(sum(L['disp_fit'][a]['half'] ** 2 for a in 'xyz')))
         else:                                             # eps_a = 1 - J_a:  1 - J = 1 - prod(1 - eps_a)
             L['strain']['disp'] = 1.0 - float(np.prod([1.0 - L['eps_lin_disp'][a] for a in 'xyz']))
             L['strain']['disp_half'] = float((1.0 - L['strain']['disp']) * np.sqrt(sum(
@@ -652,7 +660,7 @@ def load_level(cfg, R, lvl, verbose=True):
             f"(EPS_MIN {cfg.EPS_MIN}): the plates only closed on the loose shell.  K is undefined (nan) here; the level is left "
             'out of the K figures and the stress-strain K fit and drawn at its measured strain elsewhere')
     say(f"  plates (held): " + '   '.join(f'{a}: gap {L["gap"][a]:.3f} (closed {L["closure"][a]:.3f} = {L["eps_lin"][a]:.4f} L0)' for a in 'xyz'))
-    say(f"  {VOL_TXT[frame]} ({frame}): target {L['strain']['nominal']:.4f}" + (f" (level tag {float(lvl):.4f} = 1 - V/V0)" if frame == 'eulerian' else '')
+    say(f"  {VOL_TXT[frame]} ({frame}): target {L['strain']['nominal']:.4f}" + (f" (level tag {float(lvl):.4f} = 1 - V/V0)" if frame != 'lagrangian' else '')
         + f" | plates {L['strain']['plate']:.5f} (K denominator: {L['eps_src']} = {L['eps']:.5f}, J = {uni.strain_J(frame, L['eps']):.4f}) | "
         f"network Rg {L['strain'].get('rg', np.nan):.4f} ± {L['strain'].get('rg_sd', np.nan):.4f}   "
         f"BB {L['strain'].get('bb', np.nan):.4f} ± {L['strain'].get('bb_sd', np.nan):.4f}"
@@ -1138,15 +1146,15 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
         any_ = True
         col = level_color(i) if len(levels) > 1 else WONG['blue']
         st = S['step']
-        eul = uni.strain_frame(cfg) == 'eulerian'
+        fr_ = uni.strain_frame(cfg)
         tf = lambda e: uni.to_frame(cfg, e)                               # noqa: E731   series in cfg.STRAIN_FRAME
         ax.plot(st, tf(S['eps_vol_plate']), '-', color=col, lw=3.2, alpha=0.30, label=fr'plates (target {L["lvl"]})')
         if np.isfinite(R['V0_rg']):
             ax.plot(st, tf(1.0 - S['V_rg'] / R['V0_rg']), '-', color=col, lw=2.2,
-                    label=r'network $V_{Rg,0}/V_{Rg}-1$' if eul else r'network $1-V_{Rg}/V_{Rg,0}$')
+                    label={'eulerian': r'network $V_{Rg,0}/V_{Rg}-1$', 'hencky': r'network $\ln(V_{Rg,0}/V_{Rg})$', 'lagrangian': r'network $1-V_{Rg}/V_{Rg,0}$'}[fr_])
         if np.isfinite(R['V0_bb']):
             ax.plot(st, rolling_mean(tf(1.0 - S['V_bb'] / R['V0_bb']), cfg.roll_win), '--', color=col, lw=1.5, alpha=0.7,
-                    label=(r'network $V_{BB,0}/V_{BB}-1$' if eul else r'network $1-V_{BB}/V_{BB,0}$') + ' (rolling mean)')
+                    label={'eulerian': r'network $V_{BB,0}/V_{BB}-1$', 'hencky': r'network $\ln(V_{BB,0}/V_{BB})$', 'lagrangian': r'network $1-V_{BB}/V_{BB,0}$'}[fr_] + ' (rolling mean)')
         ax.axvspan(L['halt_ts'], st[-1], color=col, alpha=0.06)
         ax.axhline(tf(L['eps_nominal']), color=col, ls=':', lw=1.0, alpha=0.6)
         ax.annotate(f"plateau: plates {sig(L['strain']['plate'])}  Rg {sig(L['strain'].get('rg', np.nan))}  "
@@ -1170,7 +1178,8 @@ def fig_strain(cfg, R, levels, stem='strain_diagnostic'):
         print('strain diagnostic skipped (no strain_vol files)')
         return None
     ax.set_xlabel('time step')
-    ax.set_ylabel(r'volumetric strain  $1/J-1=V_0/V-1$' if uni.strain_frame(cfg) == 'eulerian' else r'volumetric strain  $\varepsilon_{vol}=1-V/V_0$')
+    ax.set_ylabel({'eulerian': r'volumetric strain  $1/J-1=V_0/V-1$', 'hencky': r'volumetric strain  $-\ln J=\ln(V_0/V)$',
+                   'lagrangian': r'volumetric strain  $\varepsilon_{vol}=1-V/V_0$'}[uni.strain_frame(cfg)])
     ax.set_title('Strain diagnostic: bold = applied (plates), solid = network $V_{Rg}$, dashed = network $V_{BB}$,\n'
                  'dotted = target, shaded = plateau window' + (', dash-dot = plates open (unload)' if any(L.get('U') for L in levels) else ''),
                  fontsize=15)
@@ -1466,7 +1475,12 @@ def fig_K_sweep(cfg, R, levels):
     _ser(axB, eps, levels, 'K_net', 'o', WONG['blue'], _vf(cfg, r"network  $\Delta\langle\mathit{\Pi}\rangle_{\rm int}/\varepsilon_{vol}$"))
     if hp:
         _ser(axB, ep, hp, 'K_pl', 's', WONG['vermillion'], _vf(cfg, r'plates  $\Delta\bar P/\varepsilon_{vol}$'))
-    axB.set_title('(b) bulk modulus per level, two independent estimates', fontsize=13)
+    for key, col in (('net', WONG['blue']), ('pl', WONG['vermillion'])):
+        Fz = K_zero_fit(cfg, R, levels, key)
+        if Fz is not None:
+            uni.draw_zero_fit(axB, Fz, col, sym='K')
+            print(f"  zero-strain limit, {'network' if key == 'net' else 'plates'}: " + uni.zero_fit_text(Fz, 'K'))
+    axB.set_title('(b) secant bulk modulus per level, two independent estimates; dotted: quadratic fit of the first levels,\nhollow: its zero-strain value', fontsize=13)
     for ax in (axA, axB):
         ax.set_xlabel(_vf(cfg, r'volumetric strain  $\varepsilon_{vol}$'))
         ax.set_ylabel(r'$K$  (LJ units)')
@@ -1501,6 +1515,21 @@ def linear_run(e, s, tol=0.05, n_min=3):
         if w == n_min:
             fallback = min(cands, key=lambda c: c['score'])
     return best if best is not None else fallback
+
+
+def K_zero_fit(cfg, R, levels, key='net'):
+    """uni.zero_strain_fit of the sweep's K (key 'net': interior Pi; 'pl': plates): a weighted line through the secants
+    of the first cfg.ZERO_FIT_NPTS usable levels, read at zero volume strain.  Each level's half-width is its own K
+    interval times its strain.  None with fewer than 3 usable levels or without the zero-strain reference."""
+    if not cfg.K_SUBTRACT_REF:
+        return None
+    k = 'K_net' if key == 'net' else 'K_pl'
+    Ls = [L for L in _usable(levels) if k in L and np.isfinite(L[k])]
+    if len(Ls) < 3:
+        return None
+    e = np.array([L['eps'] for L in Ls])
+    return uni.zero_strain_fit(e, np.array([L[k] for L in Ls]) * e, np.array([(L[k + '_hi'] - L[k + '_lo']) / 2 for L in Ls]) * e,
+                               frame=uni.strain_frame(cfg), n_fit=getattr(cfg, 'ZERO_FIT_NPTS', 3), ci=cfg.ci_level)
 
 
 def K_small_fit(cfg, R, levels):
@@ -1814,7 +1843,7 @@ def fig_closure_sweep(cfg, R, levels):
     axB.grid(alpha=0.3); axB.set_ylim(bottom=0); smart_legend(axB, fontsize=11)
 
     print(f"closure M = K + 4G/3, as mean network stress increments at equal volumetric strain  (uniaxial record: {rec['path']})")
-    print(f"  {'uniaxial level':>14s} {('1/J-1' if uni.strain_frame(cfg) == 'eulerian' else 'eps_vol'):>8s} {'dPi uniaxial':>20s} {'dPi isotropic (interp.)':>26s} {'difference':>20s} {'ratio':>6s}")
+    print(f"  {'uniaxial level':>14s} {VOL_COL[uni.strain_frame(cfg)]:>8s} {'dPi uniaxial':>20s} {'dPi isotropic (interp.)':>26s} {'difference':>20s} {'ratio':>6s}")
     for q in T:
         print(f"  {q['level']:>14s} {q['eps']:8.4f} {q['uni']:10.5f} ± {q['uni_half']:.5f} {q['iso']:16.5f} ± {q['iso_half']:.5f} "
               f"{q['diff']:+10.5f} ± {q['half']:.5f} {q['ratio']:6.2f}   {'consistent' if q['ok'] else 'DIFFERENT'}"
@@ -1873,7 +1902,7 @@ def print_summary(cfg, levels):
     how = f'K = increment from the zero-strain reference, over {vt}' if cfg.K_SUBTRACT_REF else f'K = absolute stress / ({vt})'
     print(f'\nSUMMARY  ({cfg.sim_name}; {ci}% CIs; {how}; STRAIN_FRAME = {uni.strain_frame(cfg)}; strain source = {cfg.K_STRAIN} (used: {", ".join(sorted(set(L.get("eps_src", cfg.K_STRAIN) for L in levels)))})'
           + ('; K lower bounds include delta_sys' if cfg.RELAX_SYS else '') + ')')
-    print(f"{'level':>7s} {('1/J-1' if uni.strain_frame(cfg) == 'eulerian' else 'eps_vol'):>8s} {('(Rg)' if uni.strain_frame(cfg) == 'eulerian' else 'eps_Rg'):>8s} {'K_net':>22s} {'K_net(Rg)':>10s} {'K_plates':>22s} {'dev/dPi':>8s} {'delta_sys':>10s}   "
+    print(f"{'level':>7s} {VOL_COL[uni.strain_frame(cfg)]:>8s} {('eps_Rg' if uni.strain_frame(cfg) == 'lagrangian' else '(Rg)'):>8s} {'K_net':>22s} {'K_net(Rg)':>10s} {'K_plates':>22s} {'dev/dPi':>8s} {'delta_sys':>10s}   "
           f"{'D_m(unload)':>22s} {'kappa=D_m/K':>11s}" + (f" {'G=3(M-K)/4':>11s} {'D_c=(M/K)D_m':>12s}" if cfg.M_REF is not None else ''))
     for L in levels:
         c = lambda v, lo, hi: f'{v:.4f} [{lo:.4f},{hi:.4f}]'      # noqa: E731
@@ -1899,6 +1928,10 @@ def print_summary(cfg, levels):
             print('  ! = flagged: the per-axis fits disagree by more than DM_AXIS_SPREAD or the profile blocks are longer than tau_1 -- not a measurement')
     elif cfg.DM_UNLOAD:
         print('  D_m / kappa: no unload files (the run had UNLOAD=0); the compression hold itself is not used for a diffusivity')
+    for key in ('net', 'pl'):
+        Fz = K_zero_fit(cfg, None, levels, key)
+        if Fz is not None:
+            print(f"  ZERO-STRAIN LIMIT, {'network' if key == 'net' else 'plates '}: " + uni.zero_fit_text(Fz, 'K'))
 
 
 # ===========================================================================

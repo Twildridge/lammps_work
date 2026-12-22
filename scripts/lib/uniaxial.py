@@ -44,11 +44,16 @@ Physics conventions (see the Notes section at the end of either notebook):
     M_piston  = (<F_z/A>_plateau - P_ref) / eps                  (M_SUBTRACT_REF; each estimator
     subtracts its own eps = 0 reading -- the piston preload and the profile bias differ by ~0.002)
   * eps is the compression-positive strain of the network in the frame cfg.STRAIN_FRAME (2026-12-21):
-    'eulerian' (default)  eps = -eps_zz = -du_z/dz, the slope against the CURRENT position (= 1/J - 1,
-                          J = L/L0; thickness strains are L0/L - 1)
+    'hencky' (default since 2026-12-22)  eps = -ln J = -ln(lambda_z), from either slope (J = L/L0 =
+                          1 + du_z/dZ = 1/(1 - du_z/dz); thickness strains are ln(L0/L)).  Its local slope
+                          d(stress)/d(eps) is the modulus AT the compressed state, and its secant is the
+                          average of that modulus over the path in ln J
+    'eulerian'            eps = -eps_zz = -du_z/dz, the slope against the CURRENT position (= 1/J - 1;
+                          thickness strains are L0/L - 1) -- the default of 2026-12-21
     'lagrangian'          eps = -du_z/dZ, the slope against the REFERENCE position (= 1 - J; thickness
                           strains are 1 - L/L0) -- every number computed before 2026-12-21
-    The stresses do not depend on the frame, so at one level  secant(eulerian) = secant(lagrangian) x J.
+    The stresses do not depend on the frame, so at one level  secant(eulerian) = secant(lagrangian) x J  and
+    secant(hencky) = secant(lagrangian) x (1 - J)/(-ln J), between the two.
     L['eps'] and L['lvl'] stay the applied level (a label and the file tag) in both frames.
   * D_c from the consolidation fit of the polymer displacement u_z(z,t) during a hold between
     two drained plates: modes sin(2 m pi zeta) and cos(2 m pi zeta) - 1 decaying as
@@ -363,6 +368,10 @@ class Config:
                                           # least-squares fit of the first SS_FIT_NPTS levels (the linear regime);
                                           # the higher levels are NOT in the fit, so their stiffening shows as
                                           # departure from the line instead of a negative intercept
+    ZERO_FIT_NPTS: int = 3                # zero-strain limit of M (and K) across a sweep (2026-12-22, zero_strain_fit): a
+                                          # weighted straight line through the SECANTS of the first ZERO_FIT_NPTS levels,
+                                          # read at zero strain.  3 is the minimum (one degree of freedom); the same fit
+                                          # with one more level and in the other strain frame widens the interval
     # ---- strain in the denominator of M, G and kappa (2026-10-03) -----------
     G_REF: object = None                  # shear modulus from the shear notebooks (e.g. 0.2): drawn as G_REF / M on the
                                           # reservoir normal-stress sweep figure next to (1 - sigma'_lat/sigma'_zz)/2, and
@@ -385,7 +394,9 @@ class Config:
                                           # 'applied': the piston-travel target (the pre-2026-10-03 behavior).
                                           # L['eps'] stays the applied level everywhere (identity, x axes of the D_c and
                                           # kappa sweeps); L['eps_M'] / L['eps_M_src'] is what M, G and kappa divide by.
-    STRAIN_FRAME: str = 'eulerian'        # the frame of EVERY measured strain (2026-12-21; citation notes 6.1b-6.1f):
+    STRAIN_FRAME: str = 'hencky'          # the frame of EVERY measured strain (2026-12-21/22; citation notes 6.1b-6.1f):
+                                          # 'hencky' (default): the logarithmic strain -ln J -- -ln(lambda_z) (uniaxial),
+                                          #   -ln J = sum_a ln(1 - du_a/dx_a) (isotropic), ln(L0/L), ln(V0/V).
                                           # 'eulerian': gradients against the CURRENT position -- the denominators are
                                           #   -eps_zz = -du_z/dz (uniaxial) and 1/J - 1 (isotropic); a thickness or volume
                                           #   strain is L0/L - 1 or V0/V - 1.
@@ -1481,15 +1492,18 @@ def load_ref_positions(cfg, R):
 #  volume of a piece of network (uniaxial: J = L/L0) and compression-positive magnitudes:
 #      'lagrangian'   1 - J      = -du/dZ   (slope against the reference position)   1 - L/L0,  1 - V/V0
 #      'eulerian'     1/J - 1    = -du/dz   (slope against the current position)     L0/L - 1,  V0/V - 1
-#  The two are e_E = e_L/(1 - e_L) and e_L = e_E/(1 + e_E); they agree to first order.  Stresses do not
-#  depend on the frame, so a secant modulus obeys  secant_E = secant_L x J  at every level.
+#      'hencky'       -ln J      (from either slope: J = 1 + du/dZ = 1/(1 - du/dz))  ln(L0/L),  ln(V0/V)
+#  e_E = e_L/(1 - e_L), e_H = -ln(1 - e_L) = ln(1 + e_E), and e_L <= e_H <= e_E; they agree to first order.
+#  Stresses do not depend on the frame, so a secant modulus obeys  secant_E = secant_L x J  at every level,
+#  with secant_H between.  Only for 'hencky' is the local slope d(stress)/d(strain) the modulus at the
+#  current state (K(V) = -V dPi/dV) with no factor of J.
 # ---------------------------------------------------------------------------
-STRAIN_FRAMES = ('eulerian', 'lagrangian')
+STRAIN_FRAMES = ('hencky', 'eulerian', 'lagrangian')
 
 
 def strain_frame(cfg):
-    """cfg.STRAIN_FRAME, validated ('eulerian' when the Config has no such field)."""
-    f = getattr(cfg, 'STRAIN_FRAME', 'eulerian')
+    """cfg.STRAIN_FRAME, validated ('hencky' when the Config has no such field)."""
+    f = getattr(cfg, 'STRAIN_FRAME', 'hencky')
     if f not in STRAIN_FRAMES:
         raise ValueError(f"STRAIN_FRAME must be one of {STRAIN_FRAMES} (got {f!r})")
     return f
@@ -1498,10 +1512,16 @@ def strain_frame(cfg):
 def to_frame(cfg, e):
     """A compression-positive strain measured against the REFERENCE size (1 - L/L0, 1 - V/V0 = 1 - J:
     what the decks write) in cfg.STRAIN_FRAME: unchanged for 'lagrangian', e/(1 - e) = L0/L - 1 = 1/J - 1
-    for 'eulerian'.  Scalars and arrays."""
-    if strain_frame(cfg) == 'lagrangian':
+    for 'eulerian', -ln(1 - e) = ln(L0/L) = -ln J for 'hencky'.  Scalars and arrays."""
+    return from_lagrangian(strain_frame(cfg), e)
+
+
+def from_lagrangian(frame, e):
+    """The Lagrangian strain 1 - J as the compression-positive strain of `frame` (a frame name)."""
+    if frame == 'lagrangian':
         return e
-    out = np.asarray(e, float) / (1.0 - np.asarray(e, float))
+    e = np.asarray(e, float)
+    out = -np.log1p(-e) if frame == 'hencky' else e / (1.0 - e)
     return float(out) if out.ndim == 0 else out
 
 
@@ -1510,7 +1530,8 @@ def to_lagrangian(frame, e):
     frame = frame if isinstance(frame, str) else strain_frame(frame)
     if frame == 'lagrangian':
         return e
-    out = np.asarray(e, float) / (1.0 + np.asarray(e, float))
+    e = np.asarray(e, float)
+    out = -np.expm1(-e) if frame == 'hencky' else e / (1.0 + e)
     return float(out) if out.ndim == 0 else out
 
 
@@ -1539,9 +1560,12 @@ def check_record_frame(cfg, rec, what='record', say=print):
 _EPS_TEX = {'lagrangian': {'disp': r'\varepsilon_{\rm disp}', 'rg': r'\varepsilon_{Rg}', 'bb': r'\varepsilon_{BB}',
                            'applied': r'\varepsilon', 'plates': r'\varepsilon_\mathrm{plates}', '': r'\varepsilon'},
             'eulerian': {'disp': r'-\epsilon_{zz}', 'rg': r'(L_0/L-1)_{Rg}', 'bb': r'(L_0/L-1)_{BB}',
-                         'applied': r'(L_0/L-1)_{\rm applied}', 'plates': r'(L_0/L-1)_\mathrm{plates}', '': r'-\epsilon_{zz}'}}
+                         'applied': r'(L_0/L-1)_{\rm applied}', 'plates': r'(L_0/L-1)_\mathrm{plates}', '': r'-\epsilon_{zz}'},
+            'hencky': {'disp': r'-\ln\lambda_z', 'rg': r'\ln(L_0/L)_{Rg}', 'bb': r'\ln(L_0/L)_{BB}',
+                       'applied': r'\ln(L_0/L)_{\rm applied}', 'plates': r'\ln(L_0/L)_\mathrm{plates}', '': r'-\ln\lambda_z'}}
 _EPS_TXT = {'lagrangian': {'disp': 'eps_disp', 'rg': 'eps_rg', 'bb': 'eps_bb', 'applied': 'eps_applied', '': 'eps'},
-            'eulerian': {'disp': '-eps_zz', 'rg': 'L0/L-1 (Rg)', 'bb': 'L0/L-1 (BB)', 'applied': 'L0/L-1 (applied)', '': '-eps_zz'}}
+            'eulerian': {'disp': '-eps_zz', 'rg': 'L0/L-1 (Rg)', 'bb': 'L0/L-1 (BB)', 'applied': 'L0/L-1 (applied)', '': '-eps_zz'},
+            'hencky': {'disp': '-ln(lambda_z)', 'rg': 'ln(L0/L) (Rg)', 'bb': 'ln(L0/L) (BB)', 'applied': 'ln(L0/L) (applied)', '': '-ln(lambda_z)'}}
 
 
 def eps_tex(frame, src=''):
@@ -1556,10 +1580,11 @@ def eps_txt(frame, src=''):
 
 def _den(cfg, s):
     """A label written with the Lagrangian denominator '/\\varepsilon' (or '/2\\varepsilon') in cfg.STRAIN_FRAME:
-    unchanged for 'lagrangian', '/(-\\epsilon_{zz})' for 'eulerian'."""
+    unchanged for 'lagrangian', '/(-\\epsilon_{zz})' for 'eulerian', '/(-\\ln\\lambda_z)' for 'hencky'."""
     if strain_frame(cfg) == 'lagrangian':
         return s
-    return re.sub(r'/(2?)\\varepsilon(?![_A-Za-z])', lambda m: '/(-' + m.group(1) + r'\epsilon_{zz})', s)
+    sym = r'\ln\lambda_z)' if strain_frame(cfg) == 'hencky' else r'\epsilon_{zz})'
+    return re.sub(r'/(2?)\\varepsilon(?![_A-Za-z])', lambda m: '/(-' + m.group(1) + sym, s)
 
 
 def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
@@ -1569,6 +1594,7 @@ def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
     The slope s becomes the compression-positive strain of cfg.STRAIN_FRAME:
         frame 'eulerian':    current-z bins -> -s            reference-z bins -> -s/(1 + s)
         frame 'lagrangian':  current-z bins -> -s/(1 - s)    reference-z bins -> -s
+        frame 'hencky':      current-z bins -> ln(1 - s)     reference-z bins -> -ln(1 + s)
     (the two gradients are inverses of each other: 1 + du/dZ = 1/(1 - du/dz) = J).  Both CI half-widths
     go through the same conversion."""
     idx = np.where(n_atoms >= cfg.Ncount_min)[0]
@@ -1583,7 +1609,9 @@ def _fit_disp_line(cfg, zc, um, n_atoms, coord, per_frame=None):
     ss = np.sum((um[inner] - um[inner].mean()) ** 2)
     R2 = float(1.0 - np.sum(resid[inner] ** 2) / ss) if ss > 0 else np.nan
     frame = strain_frame(cfg)
-    if coord == frame:                                  # bins and frame agree: the slope is the strain
+    if frame == 'hencky':                               # -ln J, with J = 1 + du/dZ = 1/(1 - du/dz)
+        to_eps = (lambda s: np.log1p(-s)) if coord == 'eulerian' else (lambda s: -np.log1p(s))
+    elif coord == frame:                                # bins and frame agree: the slope is the strain
         to_eps = lambda s: -s
     elif frame == 'lagrangian':                         # current-z bins, reference-position strain
         to_eps = lambda s: -s / (1.0 - s)
@@ -1685,12 +1713,16 @@ EPS_LABEL_EULERIAN = {'disp': r'network strain  $-\epsilon_{zz}$  (steady displa
                       'rg': r'measured strain  $(L_0/L-1)_{Rg}$', 'applied': r'applied strain  $(L_0/L-1)_{\rm applied}$'}
 
 
+EPS_LABEL_HENCKY = {'disp': r'network strain  $-\ln\lambda_z$  (Hencky)',
+                    'rg': r'measured strain  $\ln(L_0/L)_{Rg}$', 'applied': r'applied strain  $\ln(L_0/L)_{\rm applied}$'}
+
+
 def eps_axis_label(levels):
     """x-axis label for figures plotted against L['eps_M'] (the frame is the levels' own, L['strain_frame'])."""
     srcs = {L.get('eps_M_src', 'applied') for L in levels}
     frames = {L.get('strain_frame', 'lagrangian') for L in levels}
-    lab = EPS_LABEL_EULERIAN if frames == {'eulerian'} else EPS_LABEL
-    sym = r'$-\epsilon_{zz}$' if frames == {'eulerian'} else r'$\varepsilon$'
+    lab = EPS_LABEL_EULERIAN if frames == {'eulerian'} else EPS_LABEL_HENCKY if frames == {'hencky'} else EPS_LABEL
+    sym = r'$-\epsilon_{zz}$' if frames == {'eulerian'} else r'$-\ln\lambda_z$' if frames == {'hencky'} else r'$\varepsilon$'
     return lab[srcs.pop()] if len(srcs) == 1 else f'strain  {sym}  (mixed sources: ' + ', '.join(sorted(srcs)) + ')'
 
 
@@ -2235,8 +2267,8 @@ def load_level(cfg, R, lvl, verbose=True):
         L['eps_boundary'] = float(np.median(to_frame(cfg, ps[ps[:, 0] >= L['halt_ts'], 3])))
     L['strain_frame'] = frame = strain_frame(cfg)
     L['eps_applied'] = float(to_frame(cfg, L['eps']))      # the level label 1 - L/L0 as a strain of this frame
-    say(f"  strain ({frame}: " + ('L0/L - 1' if frame == 'eulerian' else '1 - L/L0') + f"): applied {L['eps_applied']:.4f}"
-        + (f" (level {L['eps']:.4f})" if frame == 'eulerian' else '') + f" | measured Rg {L.get('eps_rg', np.nan):.4f}  "
+    say(f"  strain ({frame}: " + {'eulerian': 'L0/L - 1', 'hencky': 'ln(L0/L)', 'lagrangian': '1 - L/L0'}[frame] + f"): applied {L['eps_applied']:.4f}"
+        + (f" (level {L['eps']:.4f})" if frame != 'lagrangian' else '') + f" | measured Rg {L.get('eps_rg', np.nan):.4f}  "
         f"BB {L.get('eps_bb', np.nan):.4f}  boundary(diag) {L.get('eps_boundary', np.nan):.4f}")
     # ---- steady displacement profile -> the network strain (2026-10-03) ----
     L['disp_prof'] = D = fit_disp_profile(cfg, R, L)
@@ -3957,7 +3989,8 @@ def _save(fig, cfg, stem, lvl=None):
 #  9. FIGURES -- SINGLE LEVEL
 # ===========================================================================
 STRAIN_YLABEL = {'lagrangian': r'compression strain  $\varepsilon=(L_0-L)/L_0$',
-                 'eulerian': r'compression strain  $L_0/L-1$  $(=1/J-1)$'}
+                 'eulerian': r'compression strain  $L_0/L-1$  $(=1/J-1)$',
+                 'hencky': r'compression strain  $\ln(L_0/L)$  $(=-\ln J)$'}
 
 
 def _strain_unload_axis(ax, cfg, levels):
@@ -5702,9 +5735,14 @@ def fig_M_sweep(cfg, R, levels):
     if hp:
         _ser(axB, ep, 'M_pist', hp, 's', WONG['vermillion'],
              (_den(cfg, r'piston  $\Delta P/\varepsilon$') if (sub and n_abs == 0) else pist_lab))
+    for key, col in (('net', WONG['blue']), ('pist', WONG['vermillion'])):
+        Fz = M_zero_fit(cfg, levels, key) if sub else None
+        if Fz is not None:
+            draw_zero_fit(axB, Fz, col)
+            print(f"  zero-strain limit, {'network' if key == 'net' else 'piston'}: " + zero_fit_text(Fz))
     axB.set_xlabel(eps_axis_label(levels))
     axB.set_ylabel(r'$M$  (LJ units)')
-    axB.set_title('(b) longitudinal modulus per level, two independent estimates', fontsize=13)
+    axB.set_title('(b) secant modulus per level, two independent estimates; dotted: quadratic fit of the first levels,\nhollow: its zero-strain value', fontsize=13)
     axB.grid(alpha=0.3)
     smart_legend(axB, fontsize=13)
     return _save(fig, cfg, 'sweep_modulus')
@@ -6245,6 +6283,92 @@ def fit_line_ci(e, s, h, through=None, ci=0.95):
     return dict(slope=slope, icpt=icpt, half=half, lo=slope - half, hi=slope + half, half_meas=half_meas, scale=scale, n=int(len(e)))
 
 
+def zero_strain_fit(e, d, h, frame, n_fit=3, ci=0.95):
+    """Zero-strain limit of a secant modulus (2026-12-22).  e: the levels' strains in `frame` (compression
+    positive), d: their stress increments, h: the 95 % half-widths of d (strain error included).
+
+    The secant d/e of a stiffening gel rises with strain, so a line through the origin fitted to several
+    levels lies above the modulus of linear poroelasticity, by an amount that depends on the strain frame.
+    Here the secants of the first n_fit levels are fitted with a weighted straight line, secant = m0 + c e
+    (stress = m0 e + c e^2), and m0 is the modulus.  The two frames have the same m0 by construction
+    (their secants differ by the factor J -> 1), so the frame only enters through the curvature the
+    line cannot follow.
+
+    Interval: the noise half-width of m0 from the levels' own errors (times sqrt(chi2/dof) when that is
+    above 1), widened to contain the m0 of the same fit (a) in the other two strain frames and (b) with one
+    more level, when there is one.  Returns dict(m0, lo, hi, half, c, n, chi2r, e_fit, choices) or None with
+    fewer than 3 levels.
+
+    The same fit gives the strain dependence: secant(e) = m0 + c e and the local slope d(stress)/de =
+    m0 + 2 c e.  In the 'hencky' frame that slope is the modulus AT the compressed state (K(V) = -V dPi/dV,
+    and M at fixed lateral size), which draw_zero_fit draws; in the other frames it carries a factor J."""
+    from statistics import NormalDist
+    e, d, h = (np.asarray(x, float) for x in (e, d, h))
+    o = np.argsort(e); e, d, h = e[o], d[o], h[o]
+    n_fit = int(max(3, n_fit))
+    if len(e) < n_fit:
+        return None
+    crit = NormalDist().inv_cdf(0.5 + ci / 2)
+
+    def _fit(ee, n):
+        sec, sg = d[:n] / ee[:n], np.maximum(h[:n] / crit, 1e-12) / ee[:n]
+        A, W = np.column_stack([np.ones(n), ee[:n]]), 1.0 / sg ** 2
+        cov = np.linalg.inv(A.T @ (A * W[:, None]))
+        p = cov @ (A.T @ (W * sec))
+        chi2r = float(np.sum(W * (sec - A @ p) ** 2) / (n - 2))
+        return float(p[0]), float(p[1]), crit * float(np.sqrt(cov[0, 0])) * max(1.0, np.sqrt(chi2r)), chi2r
+
+    m0, c, half, chi2r = _fit(e, n_fit)
+    eL = to_lagrangian(frame, e)
+    choices = {o + ' frame': _fit(from_lagrangian(o, eL), n_fit)[0] for o in STRAIN_FRAMES if o != frame}
+    if len(e) > n_fit:
+        choices[f'{n_fit + 1} levels'] = _fit(e, n_fit + 1)[0]
+    return dict(m0=m0, c=c, half=half, chi2r=chi2r, n=n_fit, frame=frame, e_fit=float(e[n_fit - 1]), choices=choices,
+                lo=min([m0 - half] + list(choices.values())), hi=max([m0 + half] + list(choices.values())),
+                secant=[float(x) for x in d[:n_fit] / e[:n_fit]])
+
+
+def zero_fit_text(F, sym='M'):
+    """one printed line for a zero_strain_fit result"""
+    ch = ', '.join(f'{k} {v:.4f}' for k, v in F['choices'].items())
+    return (f"{sym}_0 = {F['m0']:.4f} [{F['lo']:.4f}, {F['hi']:.4f}]  (line through the secants of the first {F['n']} levels, strain up to "
+            f"{F['e_fit']:.3f}; noise +-{F['half']:.4f}, chi2/dof {F['chi2r']:.1f}; same fit with: {ch})")
+
+
+def draw_zero_fit(ax, F, color, sym='M'):
+    """the extrapolation line and its zero-strain value (hollow, with the interval) on a secant-vs-strain axis"""
+    x = np.array([0.0, F['e_fit']])
+    ax.plot(x, F['m0'] + F['c'] * x, ':', color=color, lw=1.8)
+    if F['frame'] == 'hencky':                           # the local slope = the modulus at the compressed state
+        first = not any(ln.get_gid() == 'zero_fit_tangent' for ln in ax.lines)
+        ax.plot(x, F['m0'] + 2 * F['c'] * x, '--', color=color, lw=1.4, alpha=0.8, gid='zero_fit_tangent',
+                label=None)
+        if first:
+            ax.plot([], [], '--', color='0.35', lw=1.4, label=f"modulus at the compressed state (slope of the fit)")
+    ax.errorbar([0.0], [F['m0']], yerr=[[F['m0'] - F['lo']], [F['hi'] - F['m0']]], fmt='o', mfc='white', mec=color, ecolor=color, ms=9, mew=1.8,
+                capsize=5, clip_on=False, zorder=5, label=f"zero-strain limit ${sym}_0={F['m0']:.3f}$ [{F['lo']:.3f}, {F['hi']:.3f}]")
+    ax.set_xlim(left=min(ax.get_xlim()[0], -0.02 * F['e_fit']))
+
+
+def M_zero_fit(cfg, levels, key='net'):
+    """zero_strain_fit of the sweep's M (key 'net' | 'pist'); levels: loaded levels or the rows of a compression
+    record.  Each level's half-width is its own M interval times its strain, as in M_small_fit."""
+    rows = []
+    for L in levels:
+        if 'eps_M' in L:
+            m = 'M_net' if key == 'net' else 'M_pist'
+            if m in L:
+                rows.append((float(L['eps_M']), float(L['dsig_net' if key == 'net' else 'dP_pist']), float((L[m + '_hi'] - L[m + '_lo']) / 2 * L['eps_M'])))
+        else:
+            k = 'dsig_net' if key == 'net' else 'dP_pist'
+            if L.get(k) is not None and np.isfinite(L[k]):
+                rows.append((float(L['eps']), float(L[k]), float(L[k + '_half'])))
+    if len(rows) < 3:
+        return None
+    frame = levels[0].get('strain_frame') or strain_frame(cfg)
+    return zero_strain_fit(*map(np.array, zip(*rows)), frame=frame, n_fit=getattr(cfg, 'ZERO_FIT_NPTS', 3), ci=getattr(cfg, 'ci_level', 0.95))
+
+
 def M_small_fit(cfg, levels, key='net'):
     """The small-strain M of fig_stress_strain_sweep with a 95 % interval (2026-12-08): the
     through-anchor slope of the first cfg.SS_FIT_NPTS levels' stress increments (key 'net':
@@ -6304,6 +6428,10 @@ def save_M_record(cfg, R, levels, path=None):
     Fm = M_small_fit(cfg, levels)
     if Fm is not None:
         rec.update(M_small_net_lo=Fm['lo'], M_small_net_hi=Fm['hi'], M_small_net_scale=Fm['scale'])
+    for key in ('net', 'pist'):                      # zero-strain limit (zero_strain_fit, 2026-12-22); absent with fewer than 3 levels
+        Fz = M_zero_fit(cfg, levels, key)
+        if Fz is not None:
+            rec.update({f'M_zero_{key}': Fz['m0'], f'M_zero_{key}_lo': Fz['lo'], f'M_zero_{key}_hi': Fz['hi']})
     outs = [Path(path)] if path else [cfg.DATA_DIR / 'M_record.json', cfg.DATA_DIR.parent / 'M_record_latest.json']
     # ---- what the permeation batch plans its drive from (lib/perm_plan.py, 2026-11-20): the unload D_c of the
     #      lowest level that has one and the feed reservoir above the seated load piston.  A record with a D_c is
@@ -6625,8 +6753,9 @@ def print_summary(cfg, levels):
         print(f"{L['eps']:6.3f} {em:>9s} {ci_(L['M_net'], L['M_net_lo'], L['M_net_hi']):>18s} {mp:>18s} {gx:>18s} {gy:>18s} | "
               f"{dup:>20s} | {kn:>11s} {kp:>11s} {ds_s:>10s}")
     print('  eps_M = the strain M, G and kappa divide by (M_STRAIN): d = steady displacement-profile slope, r = Rg, a = applied;  '
-          + (f"STRAIN_FRAME = 'eulerian': eps_M = -eps_zz = 1/J - 1 (current position)" if strain_frame(cfg) == 'eulerian'
-             else "STRAIN_FRAME = 'lagrangian': eps_M = 1 - J (reference position)"))
+          + {'eulerian': "STRAIN_FRAME = 'eulerian': eps_M = -eps_zz = 1/J - 1 (current position)",
+             'hencky': "STRAIN_FRAME = 'hencky': eps_M = -ln(lambda_z) = -ln J (logarithmic)",
+             'lagrangian': "STRAIN_FRAME = 'lagrangian': eps_M = 1 - J (reference position)"}[strain_frame(cfg)])
     print('  UNLOAD = the free re-swelling after the hold (files _u<lvl>): D_c_prof = the profile fit, tau_1 = L^2/(pi^2 D_c); '
           '(the only unload D_c: the thickness-trace fits were removed 2026-11-21).')
     print('  intervals: network M and G = t-interval over the plateau time blocks, piston M = run average with its statistical inefficiency, each with the reference and '
@@ -6634,6 +6763,11 @@ def print_summary(cfg, levels):
     print('  kappa = D_c/M with the unload D_c_prof; n/a = the level has no unload.')
     if cfg.RELAX_SYS:
         print('  delta_sys = (piston plateau - fitted tail asymptote) / eps;  * = larger than the M_net half-width')
+    if cfg.M_SUBTRACT_REF:
+        for key in ('net', 'pist'):
+            Fz = M_zero_fit(cfg, levels, key)
+            if Fz is not None:
+                print(f"  ZERO-STRAIN LIMIT, {'network' if key == 'net' else 'piston '}: " + zero_fit_text(Fz))
 
 
 # ===========================================================================
