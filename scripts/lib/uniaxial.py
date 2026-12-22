@@ -372,6 +372,14 @@ class Config:
                                           # weighted straight line through the SECANTS of the first ZERO_FIT_NPTS levels,
                                           # read at zero strain.  3 is the minimum (one degree of freedom); the same fit
                                           # with one more level and in the other strain frame widens the interval
+    M_POOL: tuple = ()                    # zero-strain limit of M POOLED with other sweeps of the SAME data file (2026-12-22):
+                                          # RUN_IDs (their <RUN_ID>/M_record.json next to this run's folder) or paths of
+                                          # M_record.json files.  Their levels join this run's in M_zero_fit: the line goes
+                                          # through the secants of every pooled level up to M_POOL_EPS_MAX instead of this
+                                          # run's first ZERO_FIT_NPTS.  A record of another data file, strain frame, M_STRAIN
+                                          # or M_SUBTRACT_REF is refused.  () = this run alone
+    M_POOL_EPS_MAX: float = 0.30          # largest strain (in STRAIN_FRAME) of a level in the pooled fit; the next level up
+                                          # is the "one more level" the interval is widened to contain
     # ---- strain in the denominator of M, G and kappa (2026-10-03) -----------
     G_REF: object = None                  # shear modulus from the shear notebooks (e.g. 0.2): drawn as G_REF / M on the
                                           # reservoir normal-stress sweep figure next to (1 - sigma'_lat/sigma'_zz)/2, and
@@ -5736,9 +5744,13 @@ def fig_M_sweep(cfg, R, levels):
         _ser(axB, ep, 'M_pist', hp, 's', WONG['vermillion'],
              (_den(cfg, r'piston  $\Delta P/\varepsilon$') if (sub and n_abs == 0) else pist_lab))
     for key, col in (('net', WONG['blue']), ('pist', WONG['vermillion'])):
-        Fz = M_zero_fit(cfg, levels, key) if sub else None
+        Fz = M_zero_fit(cfg, levels, key, say=print) if sub else None
         if Fz is not None:
             draw_zero_fit(axB, Fz, col)
+            for j, run in enumerate(sorted({o[0] for o in (Fz.get('pool') or {}).get('others', [])})):     # M_POOL: the other runs' levels
+                eo, do, ho = (np.array(x) for x in zip(*[o[1:] for o in Fz['pool']['others'] if o[0] == run]))
+                axB.errorbar(eo, do / eo, yerr=ho / eo, fmt='Dv^<>'[j % 5], color=col, mfc='white', ms=8, mew=1.6, lw=1.4, capsize=4, alpha=0.85,
+                             label=f"{'network' if key == 'net' else 'piston'}, {run} (pooled up to {Fz['pool']['eps_max']:g})")
             print(f"  zero-strain limit, {'network' if key == 'net' else 'piston'}: " + zero_fit_text(Fz))
     axB.set_xlabel(eps_axis_label(levels))
     axB.set_ylabel(r'$M$  (LJ units)')
@@ -6331,8 +6343,11 @@ def zero_strain_fit(e, d, h, frame, n_fit=3, ci=0.95):
 def zero_fit_text(F, sym='M'):
     """one printed line for a zero_strain_fit result"""
     ch = ', '.join(f'{k} {v:.4f}' for k, v in F['choices'].items())
-    return (f"{sym}_0 = {F['m0']:.4f} [{F['lo']:.4f}, {F['hi']:.4f}]  (line through the secants of the first {F['n']} levels, strain up to "
-            f"{F['e_fit']:.3f}; noise +-{F['half']:.4f}, chi2/dof {F['chi2r']:.1f}; same fit with: {ch})")
+    P = F.get('pool')
+    which = (f"{F['n']} POOLED levels ({P['n_own']} of this run + " + ', '.join(f"{n} of {r}" for r, n in P['runs'].items()) + ')') if P else f"first {F['n']} levels"
+    alone = '' if not P else ('; this run alone: ' + (f"{P['alone']['m0']:.4f} [{P['alone']['lo']:.4f}, {P['alone']['hi']:.4f}]" if P['alone'] else 'fewer than 3 levels'))
+    return (f"{sym}_0 = {F['m0']:.4f} [{F['lo']:.4f}, {F['hi']:.4f}]  (line through the secants of the {which}, strain up to "
+            f"{F['e_fit']:.3f}; noise +-{F['half']:.4f}, chi2/dof {F['chi2r']:.1f}; same fit with: {ch}{alone})")
 
 
 def draw_zero_fit(ax, F, color, sym='M'):
@@ -6350,9 +6365,38 @@ def draw_zero_fit(ax, F, color, sym='M'):
     ax.set_xlim(left=min(ax.get_xlim()[0], -0.02 * F['e_fit']))
 
 
-def M_zero_fit(cfg, levels, key='net'):
-    """zero_strain_fit of the sweep's M (key 'net' | 'pist'); levels: loaded levels or the rows of a compression
-    record.  Each level's half-width is its own M interval times its strain, as in M_small_fit."""
+def pooled_records(cfg, say=None):
+    """The M records of cfg.M_POOL that may be pooled with this run (same data file, strain frame, M_STRAIN and
+    M_SUBTRACT_REF; not this run itself), each with its 'path'.  say: a print function for the refusals."""
+    import json
+    out = []
+    for item in (getattr(cfg, 'M_POOL', None) or ()):
+        p = Path(str(item))
+        if p.suffix != '.json':
+            p = Path(cfg.DATA_DIR).parent / str(item) / 'M_record.json'
+        why = None
+        if not p.exists():
+            why = f'no record at {p} (run the save_M_record cell of that sweep)'
+        else:
+            rec = json.loads(p.read_text())
+            rec['path'] = str(p)
+            if rec.get('run_id') == cfg.RUN_ID:
+                why = 'it is this run'
+            elif rec.get('dataname') != cfg.DATANAME:
+                why = f"another data file ({rec.get('dataname')})"
+            elif record_frame(rec) != strain_frame(cfg):
+                why = f"{record_frame(rec)} strains, this Config has {strain_frame(cfg)!r}"
+            elif rec.get('M_STRAIN') != cfg.M_STRAIN or bool(rec.get('M_SUBTRACT_REF')) != bool(cfg.M_SUBTRACT_REF):
+                why = f"M_STRAIN {rec.get('M_STRAIN')!r} / M_SUBTRACT_REF {rec.get('M_SUBTRACT_REF')} differ from this Config"
+        if why is None:
+            out.append(rec)
+        elif say:
+            say(f'  M_POOL: {item} NOT pooled: {why}')
+    return out
+
+
+def _zero_rows(levels, key):
+    """(strain, stress increment, its 95 % half-width) per level; loaded levels or record rows."""
     rows = []
     for L in levels:
         if 'eps_M' in L:
@@ -6361,12 +6405,41 @@ def M_zero_fit(cfg, levels, key='net'):
                 rows.append((float(L['eps_M']), float(L['dsig_net' if key == 'net' else 'dP_pist']), float((L[m + '_hi'] - L[m + '_lo']) / 2 * L['eps_M'])))
         else:
             k = 'dsig_net' if key == 'net' else 'dP_pist'
-            if L.get(k) is not None and np.isfinite(L[k]):
+            if L.get(k) is not None and np.isfinite(L[k]) and L.get(k + '_half') is not None and np.isfinite(L[k + '_half']):
                 rows.append((float(L['eps']), float(L[k]), float(L[k + '_half'])))
-    if len(rows) < 3:
-        return None
-    frame = levels[0].get('strain_frame') or strain_frame(cfg)
-    return zero_strain_fit(*map(np.array, zip(*rows)), frame=frame, n_fit=getattr(cfg, 'ZERO_FIT_NPTS', 3), ci=getattr(cfg, 'ci_level', 0.95))
+    return rows
+
+
+def M_zero_fit(cfg, levels, key='net', say=None):
+    """zero_strain_fit of the sweep's M (key 'net' | 'pist'); levels: loaded levels or the rows of a compression
+    record.  Each level's half-width is its own M interval times its strain, as in M_small_fit.
+
+    With cfg.M_POOL (2026-12-22) the levels of those runs' records join this run's and the line goes through the
+    secants of every pooled level up to cfg.M_POOL_EPS_MAX.  The result then carries 'pool': runs {run_id: levels
+    in the fit}, n_own, others [(run_id, strain, increment, half-width)] (every level of the other runs, for the
+    figure) and alone (the fit of this run by itself, or None).  say: a print function for refused records."""
+    rows = _zero_rows(levels, key)
+    frame = (levels[0].get('strain_frame') if levels else None) or strain_frame(cfg)
+    kw = dict(frame=frame, ci=getattr(cfg, 'ci_level', 0.95))
+    n_own = getattr(cfg, 'ZERO_FIT_NPTS', 3)
+    alone = zero_strain_fit(*map(np.array, zip(*rows)), n_fit=n_own, **kw) if len(rows) >= 3 else None
+    others = [(rec.get('run_id', '?'),) + r for rec in pooled_records(cfg, say) for r in _zero_rows(rec['levels'], key)]
+    if not others:
+        return alone
+    e_max = float(getattr(cfg, 'M_POOL_EPS_MAX', 0.30))
+    allr = rows + [r[1:] for r in others]
+    n = sum(r[0] <= e_max for r in allr)
+    F = zero_strain_fit(*map(np.array, zip(*allr)), n_fit=n, **kw) if n >= 3 else None
+    if F is None:
+        if say:
+            say(f'  M_POOL: fewer than 3 pooled levels up to strain {e_max:g} (M_POOL_EPS_MAX): this run alone')
+        return alone
+    runs = {}
+    for r in others:
+        if r[1] <= e_max:
+            runs[r[0]] = runs.get(r[0], 0) + 1
+    F['pool'] = dict(runs=runs, n_own=sum(r[0] <= e_max for r in rows), others=others, alone=alone, eps_max=e_max)
+    return F
 
 
 def M_small_fit(cfg, levels, key='net'):
@@ -6432,6 +6505,8 @@ def save_M_record(cfg, R, levels, path=None):
         Fz = M_zero_fit(cfg, levels, key)
         if Fz is not None:
             rec.update({f'M_zero_{key}': Fz['m0'], f'M_zero_{key}_lo': Fz['lo'], f'M_zero_{key}_hi': Fz['hi']})
+            if Fz.get('pool'):
+                rec['M_zero_pool'] = dict(runs=Fz['pool']['runs'], n_own=Fz['pool']['n_own'], eps_max=Fz['pool']['eps_max'])
     outs = [Path(path)] if path else [cfg.DATA_DIR / 'M_record.json', cfg.DATA_DIR.parent / 'M_record_latest.json']
     # ---- what the permeation batch plans its drive from (lib/perm_plan.py, 2026-11-20): the unload D_c of the
     #      lowest level that has one and the feed reservoir above the seated load piston.  A record with a D_c is
@@ -6447,6 +6522,13 @@ def save_M_record(cfg, R, levels, path=None):
                        tau1_unload=float(Dp['tau1']), L_unload=float(L['unload']['L']),
                        Dc_stab_min=float(min(stab)) if stab else None, Dc_stab_max=float(max(stab)) if stab else None)
             break
+    if 'Dc_unload' not in rec:                       # a sweep without unloads (UNLOAD=0): the unload D_c of a pooled run of the same data file
+        for pr in pooled_records(cfg):
+            if isinstance(pr.get('Dc_unload'), (int, float)):
+                rec.update({k: v for k, v in pr.items() if k.startswith('Dc_') or k in ('tau1_unload', 'L_unload')})
+                rec['Dc_run'] = pr.get('run_id', '?')
+                print(f"this run has no unload: D_c = {pr['Dc_unload']:.4f} (level {pr.get('Dc_level')}) taken from the pooled record of {rec['Dc_run']}")
+                break
     if 'Dc_unload' in rec and 'feed_thickness' in rec:
         import os, perm_plan
         if not os.environ.get('LAMMPS_NO_PERM_RECORD'):                # the test runners set it: fixtures stay out of the repository
@@ -6765,7 +6847,7 @@ def print_summary(cfg, levels):
         print('  delta_sys = (piston plateau - fitted tail asymptote) / eps;  * = larger than the M_net half-width')
     if cfg.M_SUBTRACT_REF:
         for key in ('net', 'pist'):
-            Fz = M_zero_fit(cfg, levels, key)
+            Fz = M_zero_fit(cfg, levels, key, say=print if key == 'net' else None)
             if Fz is not None:
                 print(f"  ZERO-STRAIN LIMIT, {'network' if key == 'net' else 'piston '}: " + zero_fit_text(Fz))
 

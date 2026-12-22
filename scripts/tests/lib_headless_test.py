@@ -143,6 +143,32 @@ legacy = dict(recs['lagrangian']); legacy.pop('STRAIN_FRAME')
 assert uni.record_frame(legacy) == 'lagrangian' and not quiet(uni.check_record_frame, cE, legacy), 'a record without a frame is lagrangian'
 cE.M_RECORD = str(rdir / 'M_eulerian.json')
 assert quiet(uni.check_record_frame, cE, uni.load_M_record(cE))
+# (3b) pooled zero-strain fit (M_POOL): another run's levels join the line through the secants; other gels and frames are refused
+import json as _json
+from types import SimpleNamespace as _NS
+pdir = root / 'pool_test'
+_row = lambda e, m0=0.17, c=0.25: dict(eps=e, dsig_net=(m0 + c * e) * e, dsig_net_half=0.002, dP_pist=(m0 + c * e) * e, dP_pist_half=0.001)
+_own = [_row(e) for e in (0.08, 0.13, 0.19, 0.31, 0.46)]
+for rid, dn, fr, es in (('other', 'gelA', 'hencky', (0.055, 0.105, 0.16, 0.22, 0.28)), ('wrong_gel', 'gelB', 'hencky', (0.05, 0.1, 0.2)),
+                        ('wrong_frame', 'gelA', 'eulerian', (0.05, 0.1, 0.2))):
+    (pdir / rid).mkdir(parents=True, exist_ok=True)
+    (pdir / rid / 'M_record.json').write_text(_json.dumps(dict(run_id=rid, dataname=dn, STRAIN_FRAME=fr, M_STRAIN='disp', M_SUBTRACT_REF=True,
+                                                               Dc_unload=0.12, Dc_level='0.10', levels=[_row(e) for e in es])))
+cP = _NS(RUN_ID='me', DATANAME='gelA', DATA_DIR=pdir / 'me', STRAIN_FRAME='hencky', M_STRAIN='disp', M_SUBTRACT_REF=True, ZERO_FIT_NPTS=3,
+         ci_level=0.95, M_POOL=(), M_POOL_EPS_MAX=0.30)
+F0 = uni.M_zero_fit(cP, _own)
+assert 'pool' not in F0 and F0['n'] == 3 and abs(F0['m0'] - 0.17) < 1e-9
+cP.M_POOL = ('other', 'wrong_gel', 'wrong_frame', 'absent', str(pdir / 'other' / 'M_record.json'))
+msgs = []
+F1 = uni.M_zero_fit(cP, _own, say=msgs.append)
+assert len(msgs) == 3 and all('NOT pooled' in m for m in msgs), msgs
+assert F1['pool']['runs'] == {'other': 10} and F1['pool']['n_own'] == 3 and F1['n'] == 13 and abs(F1['m0'] - 0.17) < 1e-9   # 'other' named twice: by id and by path
+cP.M_POOL = ('other',)
+F2 = uni.M_zero_fit(cP, _own)
+assert F2['n'] == 8 and F2['half'] < 0.6 * F0['half'] and F2['pool']['alone']['m0'] == F0['m0'] and len(F2['pool']['others']) == 5
+assert '8 POOLED levels (3 of this run + 5 of other)' in uni.zero_fit_text(F2) and 'this run alone' in uni.zero_fit_text(F2)
+cP.M_POOL_EPS_MAX = 0.01
+assert 'pool' not in uni.M_zero_fit(cP, _own)                # nothing below the cap: this run alone
 import compare as cmp_mod
 assert cmp_mod.check_frames(dict(kind='compression', cfg=RES['eulerian', 'disp'][0]), dict(kind='compression', cfg=RES['eulerian', 'rg'][0])) == 'eulerian'
 try:
