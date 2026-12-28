@@ -6,9 +6,11 @@
  "dataname": "final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40",
  "deck": "simple_shear",
  "deck_file": "simple_shear_periodic.lmp",
- "dt": null,
- "ended": null,
- "final_data": [],
+ "dt": 0.005,
+ "ended": "2026-12-28 00:51:39",
+ "final_data": [
+  "final_shear_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_3000000.data"
+ ],
  "input_data": "final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40.data",
  "interaction": "1.0_1.0",
  "job_id": "56756366",
@@ -17,8 +19,8 @@
  "run_dir": "/home/dpollard/Documents/lammps_runs/simple_shear/simple_shear_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_20261227_130230",
  "run_name": "simple_shear_final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40_1.0_1.0_20261227_130230",
  "started": "2026-12-27 13:02:30",
- "status": "running",
- "steps_done": null,
+ "status": "complete",
+ "steps_done": 15000000,
  "vars": "-var dataname final_config_slab_support_periodic_10beads_wide_rho04_random_1.0_1.0_16000000_two_pist_pm40 -var interaction 1.0_1.0 -var epsSS 1.0 -var epsSP 1.0 -var nsteps 3000000 -var oldsteps 0 -var totsteps 3000000 -var wall_timeout 69596 -var press_target 1.5 -var ref_avg_steps 1000000 -var strains 0.01 0.03 0.05 0.1 -var strains_list 0.01 0.03 0.05 0.1 -var compressions 0.1 -var compressions_list 0.1 -var nsteps_eq 200000 -var nsteps_prod 100000",
- "wall_seconds": null
+ "wall_seconds": 42540
 }
